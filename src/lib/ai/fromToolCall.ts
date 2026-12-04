@@ -148,10 +148,10 @@ function symbolToken(chainId: number | undefined, symbol: string): IToken {
  * unknown swap token, an id that isn't a number. Those are the model's
  * mistakes to hear about, not exceptions.
  */
-function toCommand(
+async function toCommand(
   call: ToolCall,
   chainId: number | undefined,
-): Command | string {
+): Promise<Command | string> {
   const a = call.args ?? {};
 
   switch (call.name) {
@@ -174,8 +174,8 @@ function toCommand(
       if (!amount) return "placeLimitOrder: no amount given";
       const inSym = str(a.tokenIn);
       const outSym = str(a.tokenOut);
-      const tokenIn = dexToken(chainId, inSym);
-      const tokenOut = dexToken(chainId, outSym);
+      const tokenIn = await resolveDexToken(chainId, inSym);
+      const tokenOut = await resolveDexToken(chainId, outSym);
       if (!tokenIn)
         return `placeLimitOrder: I don't know a token called ${inSym || "(none)"} on this chain`;
       if (!tokenOut)
@@ -742,7 +742,7 @@ export async function planFromToolCalls(
       }
       command = { kind: "swap", amount, tokenIn, tokenOut };
     } else {
-      command = toCommand(call, chainId);
+      command = await toCommand(call, chainId);
     }
     if (typeof command === "string") {
       errors.push(command);

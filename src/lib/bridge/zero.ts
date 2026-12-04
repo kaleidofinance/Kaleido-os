@@ -17,12 +17,12 @@ export const ZERO_OFT_PEER =
   "0x0000000000000000000000001ced7d571059a30db0fc9adc40346d2a1ce55b31";
 
 /**
- * Public Zero RPC URL. Null until LayerZero publishes the public mainnet RPC on
- * Nov 30. Setting `NEXT_PUBLIC_ZERO_RPC_URL` automatically unlocks the
- * "Add Zero to Wallet" button and clears the pre-RPC one-way notice.
+ * Public Zero RPC URL (live since Nov 30, 2026). Setting
+ * `NEXT_PUBLIC_ZERO_RPC_URL` overrides the default public endpoint.
  */
 export const ZERO_PUBLIC_RPC: string | null =
-  process.env.NEXT_PUBLIC_ZERO_RPC_URL?.trim() || null;
+  process.env.NEXT_PUBLIC_ZERO_RPC_URL?.trim() ||
+  "https://public.evm.zero.layerzero.network";
 
 export interface ZeroSourceChain {
   key: "ethereum" | "base" | "arbitrum" | "bsc" | "optimism" | "polygon" | "avalanche";
@@ -108,8 +108,9 @@ export const ZERO_SOURCE_CHAINS: ZeroSourceChain[] = [
     explorerUrl: "https://etherscan.io",
     rpcUrls: [
       "https://ethereum-rpc.publicnode.com",
-      "https://eth.llamarpc.com",
       "https://eth.drpc.org",
+      "https://1rpc.io/eth",
+      "https://eth.llamarpc.com",
     ],
     defaultQueueDeposit: "0.008",
     defaultMaxNativeFee: "0.004",
@@ -157,8 +158,10 @@ export const ZERO_SOURCE_CHAINS: ZeroSourceChain[] = [
     nativeSymbol: "ETH",
     explorerUrl: "https://optimistic.etherscan.io",
     rpcUrls: [
-      "https://mainnet.optimism.io",
       "https://optimism-rpc.publicnode.com",
+      "https://optimism.drpc.org",
+      "https://1rpc.io/op",
+      "https://mainnet.optimism.io",
     ],
     defaultQueueDeposit: "0.0025",
     defaultMaxNativeFee: "0.0015",
@@ -182,6 +185,8 @@ export const ZERO_SOURCE_CHAINS: ZeroSourceChain[] = [
     explorerUrl: "https://polygonscan.com",
     rpcUrls: [
       "https://polygon-bor-rpc.publicnode.com",
+      "https://polygon.drpc.org",
+      "https://1rpc.io/matic",
       "https://polygon-rpc.com",
     ],
     defaultQueueDeposit: "8",
@@ -205,6 +210,8 @@ export const ZERO_SOURCE_CHAINS: ZeroSourceChain[] = [
     explorerUrl: "https://snowtrace.io",
     rpcUrls: [
       "https://avalanche-c-chain-rpc.publicnode.com",
+      "https://avalanche.drpc.org",
+      "https://1rpc.io/avax/c",
       "https://api.avax.network/ext/bc/C/rpc",
     ],
     defaultQueueDeposit: "0.15",

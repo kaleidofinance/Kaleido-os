@@ -402,7 +402,7 @@ export const CHAINS: ChainMeta[] = [
     nativeCurrency: { name: "LayerZero", symbol: "ZRO", decimals: 18 },
     rpcUrls: process.env.NEXT_PUBLIC_ZERO_RPC_URL
       ? [process.env.NEXT_PUBLIC_ZERO_RPC_URL]
-      : [],
+      : ["https://public.evm.zero.layerzero.network"],
     blockExplorer: { name: "LayerZero Scan", url: "https://layerzeroscan.com" },
     iconId: "zero",
     color: "#6ee7a8",

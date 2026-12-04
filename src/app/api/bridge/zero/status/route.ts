@@ -116,96 +116,106 @@ async function fetchZeroPricesUsd(): Promise<Record<string, number>> {
 const PROBE_ADDRESS = "0x000000000000000000000000000000000000dEaD";
 const PROBE_AMOUNT = ethers.parseEther("1");
 
+async function probeSingleRpc(
+  chain: ZeroSourceChain,
+  rpc: string,
+  autoBridgeAddress: string | null,
+  sendParam: ReturnType<typeof buildZeroSendParam>,
+): Promise<ZeroRouteChainStatus> {
+  const provider = new ethers.JsonRpcProvider(rpc, chain.chainId, {
+    staticNetwork: true,
+  });
+  const oft = new ethers.Contract(ZRO_OFT_ADDRESS, ZRO_OFT_ABI, provider);
+
+  const queuePromise: Promise<number | null> = autoBridgeAddress
+    ? Promise.race([
+        new ethers.Contract(
+          autoBridgeAddress,
+          ZERO_AUTOBRIDGE_ABI,
+          provider,
+        )
+          .queueLength()
+          .then((len: unknown) => Number(len)),
+        new Promise<null>((res) => setTimeout(() => res(null), 4000)),
+      ]).catch(() => null)
+    : Promise.resolve(null);
+
+  try {
+    const [fee, queueLength] = await Promise.all([
+      Promise.race([
+        oft.quoteSend(sendParam, false),
+        new Promise<never>((_, rej) =>
+          setTimeout(() => rej(new Error("timeout")), 8000),
+        ),
+      ]),
+      queuePromise,
+    ]);
+    const nativeFee = BigInt(fee.nativeFee ?? fee[0]);
+    return {
+      key: chain.key,
+      chainId: chain.chainId,
+      name: chain.name,
+      shortName: chain.shortName,
+      nativeSymbol: chain.nativeSymbol,
+      open: true,
+      nativeFeeWei: nativeFee.toString(),
+      nativeFeeFormatted: Number(ethers.formatEther(nativeFee)).toFixed(6),
+      autoBridgeAddress,
+      queueLength,
+    };
+  } catch (callErr) {
+    const msg = callErr instanceof Error ? callErr.message : String(callErr);
+    // A CALL_EXCEPTION / execution reverted means the RPC worked and LayerZero's
+    // route to dstEid 33002 is currently CLOSED (rate-limited / paused).
+    if (/revert|CALL_EXCEPTION|execution reverted/i.test(msg)) {
+      const queueLength = await queuePromise;
+      return {
+        key: chain.key,
+        chainId: chain.chainId,
+        name: chain.name,
+        shortName: chain.shortName,
+        nativeSymbol: chain.nativeSymbol,
+        open: false,
+        nativeFeeWei: null,
+        nativeFeeFormatted: null,
+        autoBridgeAddress,
+        queueLength,
+      };
+    }
+    throw new Error(msg);
+  }
+}
+
 async function probeChain(chain: ZeroSourceChain): Promise<ZeroRouteChainStatus> {
   const autoBridgeAddress = getZeroAutoBridgeAddress(chain.chainId);
   const sendParam = buildZeroSendParam(PROBE_ADDRESS, PROBE_AMOUNT);
 
-  let lastErr = "";
-  for (const rpc of chain.rpcUrls) {
-    try {
-      const provider = new ethers.JsonRpcProvider(rpc, chain.chainId, {
-        staticNetwork: true,
-      });
-      const oft = new ethers.Contract(ZRO_OFT_ADDRESS, ZRO_OFT_ABI, provider);
-
-      let queueLength: number | null = null;
-      if (autoBridgeAddress) {
-        try {
-          const ab = new ethers.Contract(
-            autoBridgeAddress,
-            ZERO_AUTOBRIDGE_ABI,
-            provider,
-          );
-          const len = await Promise.race([
-            ab.queueLength(),
-            new Promise<never>((_, rej) =>
-              setTimeout(() => rej(new Error("timeout")), 3500),
-            ),
-          ]);
-          queueLength = Number(len);
-        } catch {
-          queueLength = null;
-        }
-      }
-
-      try {
-        const fee = await Promise.race([
-          oft.quoteSend(sendParam, false),
-          new Promise<never>((_, rej) =>
-            setTimeout(() => rej(new Error("timeout")), 4500),
-          ),
-        ]);
-        const nativeFee = BigInt(fee.nativeFee ?? fee[0]);
-        return {
-          key: chain.key,
-          chainId: chain.chainId,
-          name: chain.name,
-          shortName: chain.shortName,
-          nativeSymbol: chain.nativeSymbol,
-          open: true,
-          nativeFeeWei: nativeFee.toString(),
-          nativeFeeFormatted: Number(ethers.formatEther(nativeFee)).toFixed(6),
-          autoBridgeAddress,
-          queueLength,
-        };
-      } catch (callErr) {
-        const msg = callErr instanceof Error ? callErr.message : String(callErr);
-        // A CALL_EXCEPTION / execution reverted means the RPC worked and LayerZero's
-        // route to dstEid 33002 is currently CLOSED (rate-limited / paused).
-        if (/revert|CALL_EXCEPTION|execution reverted/i.test(msg)) {
-          return {
-            key: chain.key,
-            chainId: chain.chainId,
-            name: chain.name,
-            shortName: chain.shortName,
-            nativeSymbol: chain.nativeSymbol,
-            open: false,
-            nativeFeeWei: null,
-            nativeFeeFormatted: null,
-            autoBridgeAddress,
-            queueLength,
-          };
-        }
-        lastErr = msg;
-      }
-    } catch (e) {
-      lastErr = e instanceof Error ? e.message : String(e);
-    }
+  try {
+    return await Promise.any(
+      chain.rpcUrls.map((rpc) =>
+        probeSingleRpc(chain, rpc, autoBridgeAddress, sendParam),
+      ),
+    );
+  } catch (aggErr) {
+    const errors =
+      aggErr instanceof AggregateError
+        ? aggErr.errors.map((e) => (e instanceof Error ? e.message : String(e)))
+        : [aggErr instanceof Error ? aggErr.message : String(aggErr)];
+    const lastErr = errors[errors.length - 1] || "RPC unreachable";
+    return {
+      key: chain.key,
+      chainId: chain.chainId,
+      name: chain.name,
+      shortName: chain.shortName,
+      nativeSymbol: chain.nativeSymbol,
+      open: false,
+      nativeFeeWei: null,
+      nativeFeeFormatted: null,
+      autoBridgeAddress,
+      queueLength: null,
+      probeError: lastErr.slice(0, 120) || "RPC unreachable",
+    };
   }
-
-  return {
-    key: chain.key,
-    chainId: chain.chainId,
-    name: chain.name,
-    shortName: chain.shortName,
-    nativeSymbol: chain.nativeSymbol,
-    open: false,
-    nativeFeeWei: null,
-    nativeFeeFormatted: null,
-    autoBridgeAddress,
-    queueLength: null,
-    probeError: lastErr.slice(0, 120) || "RPC unreachable",
-  };
 }
 
 export async function GET() {
