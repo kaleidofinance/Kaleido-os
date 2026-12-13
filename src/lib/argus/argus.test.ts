@@ -50,6 +50,39 @@ console.log("\n— poolId (live-verified regression vector) —");
   check("poolId is order-sensitive (currencies not auto-sorted)", swapped !== id);
 }
 
+console.log("\n— Portal #9 poolId (live-verified regression vectors, fee 0x800000) —");
+{
+  const DYNAMIC_FEE = 0x800000;
+  // USDEU / bUSDC-EURC
+  const USDEU_O = orderCurrencies("0x403989aef22ca35d6b4bf86defd33deae163dbe1", "0x3eeb213bf2258dffa7e9ba4d8f65238efd777fc3");
+  const usdeuPoolId = computePoolId(
+    USDEU_O.currency0,
+    USDEU_O.currency1,
+    "0x6d5163b61fc4ccc3826e58348505a508229ca8ec",
+    DYNAMIC_FEE,
+  );
+  check(
+    "Portal #9 launch 0 (USDEU) poolId matches snapshot",
+    usdeuPoolId === "0xf7e23246e4d47c50b1e362ea981243a792f398591b0635be36388d66f1828b42",
+    usdeuPoolId,
+  );
+
+  // ABASK / bUSDC-ARGUS
+  const ABASK_O = orderCurrencies("0x70b7402250b7868fd99167d067640a15d528946c", "0x80731d1f2933469016ddf8d61af15d49e3cd2f93");
+  const abaskPoolId = computePoolId(
+    ABASK_O.currency0,
+    ABASK_O.currency1,
+    "0xa1fcfb1b9cddef617eb0d04b9dcf9e49210528ec",
+    DYNAMIC_FEE,
+  );
+  check(
+    "Portal #9 launch 1 (ABASK) poolId matches snapshot",
+    abaskPoolId === "0xb32e819d37f3584d5d0aa8984e966b2c896f5a99f413ec2785952a0c926596cb",
+    abaskPoolId,
+  );
+  check("Portal #9 has 0 pool/base fee", effectiveCostBps(300, 0, 0) === 300);
+}
+
 console.log("\n— price from sqrtPriceX96 —");
 {
   const Q96 = 2n ** 96n;

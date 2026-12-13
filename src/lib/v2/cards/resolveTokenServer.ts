@@ -156,9 +156,12 @@ export async function resolveTokenFacts(
           ercReads,
         ]);
         const decimals = dec ?? 18;
+        const isUsdcQuote =
+          launch.quoteAsset.toLowerCase() === ARC_USDC.toLowerCase();
+        const quoteUsd = isUsdcQuote ? 1 : (state?.quotePriceUsd ?? null);
         const priceUsd =
-          state && state.pricePerTokenInQuote > 0
-            ? state.pricePerTokenInQuote
+          state && state.pricePerTokenInQuote > 0 && quoteUsd != null && quoteUsd > 0
+            ? state.pricePerTokenInQuote * quoteUsd
             : null;
         const marketCapUsd =
           priceUsd != null && supply != null

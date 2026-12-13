@@ -108,6 +108,20 @@ console.log("\n— sell returns the quote asset —");
   check("sell side recorded", q.side === "sell");
 }
 
+console.log("\n— Portal #9 (V6): zero LP/base fee —");
+{
+  const q = quoteArgusSwap({
+    launch: { ...launch, portalVersion: 9, poolFee: 0x800000, baseFeeBps: 0, buyTaxBps: 300 },
+    state: state(),
+    side: "buy",
+    amountInRaw: 1000n * 10n ** 6n,
+    tokenDecimals: 18,
+    quoteDecimals: 6,
+  })!;
+  check("Portal #9 poolFeeBps is 0", q.poolFeeBps === 0, String(q.poolFeeBps));
+  check("Portal #9 totalCostBps = leg tax only (300)", q.totalCostBps === 300, String(q.totalCostBps));
+}
+
 console.log("\n— disabled flag → null —");
 {
   const prev = process.env.ARGUS_ENABLED;

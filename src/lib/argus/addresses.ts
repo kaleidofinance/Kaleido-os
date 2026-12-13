@@ -41,6 +41,8 @@ export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
  * (different pool model — handle separately). Current target for new launches: #7.
  */
 export const ARGUS_PORTALS = [
+  { v: 9, address: "0x4B3E00D773BF865804acDb956aFB5993285d50EB", family: "v6", words: 9, startBlock: 30_794_299 },
+  { v: 8, address: "0xeed7559B8A6ABf64427dc41Cb5cc6400109C5D93", family: "v5", words: 7, startBlock: 22_251_758 },
   { v: 7, address: "0xB021Be536808f551b31789422Fd28a6c9c6e97Da", family: "v4", words: 11, startBlock: 20_395_275 },
   { v: 6, address: "0xA5628A11c412596E1f63b75a2C0284F843C549d6", family: "v4", words: 11, startBlock: 20_240_260 },
   { v: 5, address: "0x07a688a001f416cC433c68Ff56Aa26bC5131Cc6E", family: "v4", words: 10, startBlock: 20_081_606 },
@@ -50,6 +52,20 @@ export const ARGUS_PORTALS = [
   { v: 1, address: "0x0F1C7Cb26D6cD36BD4189E41947658b39437587A", family: "v3", words: 10, startBlock: 18_817_867 },
 ] as const;
 
+export const ARGUS_PORTAL_9 = "0x4B3E00D773BF865804acDb956aFB5993285d50EB";
+export const ARGUS_PORTAL_8 = "0xeed7559B8A6ABf64427dc41Cb5cc6400109C5D93";
+
+/** Portal #9 (V6) singletons on Arc mainnet (chain 5042). */
+export const ARGUS_V6 = {
+  quoteRegistry: "0x645d599269275dc59bd34c1fc19ec96d908d96d2",
+  feeRouter: "0x333647667416c70bba4b251d015124a0582000f9",
+  zap: "0xbeeeb0f6d095637034f81a6827ca70626826597c",
+  baskets: {
+    "bUSDC-EURC": "0x3eeb213bf2258dffa7e9ba4d8f65238efd777fc3",
+    "bUSDC-ARGUS": "0x80731d1f2933469016ddf8d61af15d49e3cd2f93",
+  },
+} as const;
+
 /** Portals whose launch record matches the 11-word v4 struct this reader decodes
  *  (verified against a live #7 launch). Extend as older layouts are added. */
 export const ARGUS_V4_11WORD_PORTALS = ARGUS_PORTALS.filter(
@@ -57,7 +73,8 @@ export const ARGUS_V4_11WORD_PORTALS = ARGUS_PORTALS.filter(
 ).map((p) => p.address);
 
 /** v4 pool constants for the Argus family (validate observed keys, don't assume). */
-export const ARGUS_POOL_FEE = 10_000; // 1% in v4 units
+export const ARGUS_POOL_FEE = 10_000; // 1% in v4 units (#3–#7)
+export const ARGUS_DYNAMIC_POOL_FEE = 0x800000; // 8_388_608: dynamic-fee flag (#8–#9)
 export const ARGUS_TICK_SPACING = 200;
 
 /** Off by default — the whole integration stays inert until this is armed. */

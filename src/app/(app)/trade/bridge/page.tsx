@@ -17,7 +17,11 @@ import Portal from "@/components/v2/Portal";
 import m from "@/components/v2/NetworkSelector.module.css";
 import { client } from "@/config/client";
 import { WALLETS } from "@/config/wallets";
+import { CHAINS, type ChainMeta } from "@/constants/chains";
 import { getTokens } from "@/constants/registry";
+import { resolveBridgeRoute } from "@/lib/bridge/route";
+import { recordSynthraPending } from "@/lib/bridge/synthraPending";
+import type { BridgeRoute } from "@/lib/v2/intents/build";
 import {
   ZERO_AUTOBRIDGE_ABI,
   ZERO_CHAIN_ID,
@@ -27,7 +31,6 @@ import {
   ZERO_SOURCE_CHAINS,
   ZRO_OFT_ABI,
   ZRO_OFT_ADDRESS,
-  buildZeroSendParam,
 } from "@/lib/bridge/zero";
 import t from "../trade.module.css";
 import b from "../../bridge/bridge.module.css";
@@ -89,30 +92,12 @@ interface QueuedOrder {
   validUntil: number;
 }
 
-interface SwapQuote {
-  tool: string;
-  toAmount: string;
-  toAmountMin: string;
-  fromAmountUSD?: string | null;
-  toAmountUSD?: string | null;
-  approvalAddress: string | null;
-  transactionRequest: {
-    to: string;
-    data: string;
-    value: string;
-    gasLimit?: string;
-  };
-}
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-const CHAIN_ICON_ID: Record<number, string> = {
-  1: "ethereum",
-  8453: "base",
-  42161: "arbitrum-one",
-  56: "binance-smart-chain",
-  10: "optimism",
-  137: "polygon",
-  43114: "avalanche",
-};
+const MAINNET_CHAINS: ChainMeta[] = CHAINS.filter((c) => c.network === "mainnet");
+const SOURCE_CHAINS: ChainMeta[] = MAINNET_CHAINS.filter(
+  (c) => c.rpcUrls.length > 0 && c.id !== ZERO_CHAIN_ID,
+);
 
 const ERC20_MIN_ABI = [
   "function balanceOf(address) view returns (uint256)",
@@ -141,6 +126,30 @@ function formatBal(raw: bigint, decimals: number): string {
   return num.toFixed(4).replace(/\.?0+$/, "");
 }
 
+function formatEta(sec: number | null | undefined): string {
+  if (sec == null || !Number.isFinite(sec) || sec <= 0) return "~";
+  if (sec < 60) return `~${Math.round(sec)}s`;
+  const mins = Math.round(sec / 60);
+  return `~${mins}m`;
+}
+
+function providerLabel(provider: string): string {
+  switch (provider) {
+    case "cctp":
+      return "Circle CCTP (1:1)";
+    case "lifi":
+      return "LI.FI";
+    case "synthra":
+      return "Synthra";
+    case "canonical":
+      return "Canonical";
+    case "zero-queue":
+      return "Auto-Queue";
+    default:
+      return provider;
+  }
+}
+
 async function getBrowserSigner(): Promise<ethers.Signer> {
   const eth = (window as unknown as { ethereum?: ethers.Eip1193Provider }).ethereum;
   if (!eth) {
@@ -150,6 +159,41 @@ async function getBrowserSigner(): Promise<ethers.Signer> {
   return provider.getSigner();
 }
 
+function tokensForChain(chainId: number, custom: BridgeTokenItem[] = []): BridgeTokenItem[] {
+  const seen = new Set<string>();
+  const out: BridgeTokenItem[] = [];
+  const push = (tok: BridgeTokenItem) => {
+    const k = tok.isNative ? "native" : tok.address.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(tok);
+  };
+
+  for (const reg of getTokens(chainId)) {
+    push({
+      symbol: reg.symbol,
+      name: reg.name,
+      address: reg.isNative ? ZERO_ADDRESS : reg.address,
+      decimals: reg.decimals,
+      isNative: reg.isNative,
+    });
+  }
+  const zeroPopular = ZERO_SOURCE_BY_ID[chainId]?.popularTokens ?? [];
+  for (const tok of zeroPopular) push(tok);
+  for (const cust of custom) push(cust);
+
+  if (chainId === ZERO_CHAIN_ID && out.length === 0) {
+    push({
+      symbol: "ZRO",
+      name: "LayerZero",
+      address: ZERO_ADDRESS,
+      decimals: 18,
+      isNative: true,
+    });
+  }
+  return out;
+}
+
 export default function TradeBridgePage() {
   const wallet = useActiveWallet();
   const activeChain = useActiveWalletChain();
@@ -157,95 +201,131 @@ export default function TradeBridgePage() {
   const { connect } = useConnectModal();
   const address = wallet?.getAccount()?.address ?? null;
 
-  const [selectedChainId, setSelectedChainId] = useState<number>(8453);
-  const [showChainPicker, setShowChainPicker] = useState<boolean>(false);
-  const [showTokenPicker, setShowTokenPicker] = useState<boolean>(false);
+  const [fromChainId, setFromChainId] = useState<number>(8453);
+  const [toChainId, setToChainId] = useState<number>(5042);
+  const [chainPickerMode, setChainPickerMode] = useState<"from" | "to" | null>(null);
+  const [tokenPickerMode, setTokenPickerMode] = useState<"from" | "to" | null>(null);
 
-  const sourceChain = useMemo(
-    () => ZERO_SOURCE_BY_ID[selectedChainId] ?? ZERO_SOURCE_CHAINS[0],
-    [selectedChainId],
+  const fromChain = useMemo(
+    () => SOURCE_CHAINS.find((c) => c.id === fromChainId) ?? SOURCE_CHAINS[0],
+    [fromChainId],
   );
+  const toChain = useMemo(
+    () => MAINNET_CHAINS.find((c) => c.id === toChainId) ?? MAINNET_CHAINS[0],
+    [toChainId],
+  );
+
   const [customTokens, setCustomTokens] = useState<Record<number, BridgeTokenItem[]>>({});
   const [tokenSearch, setTokenSearch] = useState<string>("");
   const [loadingCustomToken, setLoadingCustomToken] = useState<boolean>(false);
 
-  /** Full deduplicated token list: popular tokens + Kaleido registry + user-pasted ERC-20s */
-  const availableTokens = useMemo<BridgeTokenItem[]>(() => {
-    const seen = new Set<string>();
-    const out: BridgeTokenItem[] = [];
-    const push = (tok: BridgeTokenItem) => {
-      const k = tok.isNative ? "native" : tok.address.toLowerCase();
-      if (seen.has(k)) return;
-      seen.add(k);
-      out.push(tok);
-    };
-    for (const tok of sourceChain.popularTokens) push(tok);
-    for (const reg of getTokens(selectedChainId)) {
-      push({
-        symbol: reg.symbol,
-        name: reg.name,
-        address: reg.isNative
-          ? "0x0000000000000000000000000000000000000000"
-          : reg.address,
-        decimals: reg.decimals,
-        isNative: reg.isNative,
-      });
-    }
-    for (const cust of customTokens[selectedChainId] ?? []) push(cust);
-    return out;
-  }, [sourceChain, selectedChainId, customTokens]);
-
-  const [selectedTokenSymbol, setSelectedTokenSymbol] = useState<string>("ZRO");
-  const selectedToken = useMemo(
-    () =>
-      availableTokens.find((tok) => tok.symbol === selectedTokenSymbol) ??
-      availableTokens[0],
-    [availableTokens, selectedTokenSymbol],
+  const fromAvailableTokens = useMemo(
+    () => tokensForChain(fromChainId, customTokens[fromChainId]),
+    [fromChainId, customTokens],
   );
+  const toAvailableTokens = useMemo(
+    () => tokensForChain(toChainId, customTokens[toChainId]),
+    [toChainId, customTokens],
+  );
+
+  const [fromTokenSymbol, setFromTokenSymbol] = useState<string>("USDC");
+  const [toTokenSymbol, setToTokenSymbol] = useState<string>("USDC");
+
+  const fromToken = useMemo(
+    () =>
+      fromAvailableTokens.find((tok) => tok.symbol === fromTokenSymbol) ??
+      fromAvailableTokens[0],
+    [fromAvailableTokens, fromTokenSymbol],
+  );
+
+  const toToken = useMemo(() => {
+    if (toChainId === ZERO_CHAIN_ID) {
+      return (
+        toAvailableTokens.find((tok) => tok.symbol === "ZRO") ?? toAvailableTokens[0]
+      );
+    }
+    return (
+      toAvailableTokens.find((tok) => tok.symbol === toTokenSymbol) ??
+      toAvailableTokens.find((tok) => tok.symbol === fromToken?.symbol) ??
+      toAvailableTokens[0]
+    );
+  }, [toChainId, toAvailableTokens, toTokenSymbol, fromToken?.symbol]);
 
   const [amountInput, setAmountInput] = useState<string>("");
   const [balancesByAddr, setBalancesByAddr] = useState<Record<string, bigint>>({});
   const tokenBalance = useMemo(() => {
-    const key = selectedToken.isNative ? "native" : selectedToken.address.toLowerCase();
+    if (!fromToken) return 0n;
+    const key = fromToken.isNative ? "native" : fromToken.address.toLowerCase();
     return balancesByAddr[key] ?? 0n;
-  }, [balancesByAddr, selectedToken]);
+  }, [balancesByAddr, fromToken]);
 
-  const [queueDepositInput, setQueueDepositInput] = useState<string>(
-    sourceChain.defaultQueueDeposit,
-  );
-  const [queuedOrder, setQueuedOrder] = useState<QueuedOrder | null>(null);
-  const [statusData, setStatusData] = useState<StatusResponse | null>(null);
-  const [historyData, setHistoryData] = useState<HistoryResponse | null>(null);
-  const [swapQuote, setSwapQuote] = useState<SwapQuote | null>(null);
-  const [quotingSwap, setQuotingSwap] = useState<boolean>(false);
+  const [routePreference, setRoutePreference] = useState<"auto" | "instant" | "exact">("auto");
+  const [routeResult, setRouteResult] = useState<BridgeRoute | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [quoting, setQuoting] = useState<boolean>(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
 
-  useEffect(() => {
-    setQueueDepositInput(sourceChain.defaultQueueDeposit);
-    if (!availableTokens.some((tok) => tok.symbol === selectedTokenSymbol)) {
-      setSelectedTokenSymbol("ZRO");
-    }
-    setSwapQuote(null);
-    setTokenSearch("");
-  }, [sourceChain, availableTokens, selectedTokenSymbol]);
+  // Zero-specific optional state (only fetched/shown when destination is Zero Mainnet)
+  const [statusData, setStatusData] = useState<StatusResponse | null>(null);
+  const [historyData, setHistoryData] = useState<HistoryResponse | null>(null);
+  const [queuedOrder, setQueuedOrder] = useState<QueuedOrder | null>(null);
 
-  const fetchStatus = useCallback(async () => {
+  const isToZero = toChainId === ZERO_CHAIN_ID;
+  const currentZeroChainStatus = useMemo(
+    () => statusData?.chains.find((c) => c.chainId === fromChainId) ?? null,
+    [statusData, fromChainId],
+  );
+
+  // Keep selected token valid when source or destination chain changes
+  useEffect(() => {
+    if (!fromAvailableTokens.some((tok) => tok.symbol === fromTokenSymbol)) {
+      const preferred =
+        fromAvailableTokens.find((tok) => tok.symbol === "USDC") ??
+        fromAvailableTokens[0];
+      if (preferred) setFromTokenSymbol(preferred.symbol);
+    }
+  }, [fromAvailableTokens, fromTokenSymbol]);
+
+  useEffect(() => {
+    if (toChainId === ZERO_CHAIN_ID) {
+      setToTokenSymbol("ZRO");
+      return;
+    }
+    if (!toAvailableTokens.some((tok) => tok.symbol === toTokenSymbol)) {
+      const same = toAvailableTokens.find((tok) => tok.symbol === fromToken?.symbol);
+      const fallback =
+        same ??
+        toAvailableTokens.find((tok) => tok.symbol === "USDC") ??
+        toAvailableTokens[0];
+      if (fallback) setToTokenSymbol(fallback.symbol);
+    }
+  }, [toChainId, toAvailableTokens, toTokenSymbol, fromToken?.symbol]);
+
+  useEffect(() => {
+    setRoutePreference("auto");
+    setRouteResult(null);
+    setRouteError(null);
+  }, [fromChainId, toChainId, fromToken?.symbol, toToken?.symbol]);
+
+  const fetchZeroStatus = useCallback(async () => {
+    if (!isToZero) return;
     try {
       const res = await fetch("/api/bridge/zero/status", { cache: "no-store" });
       if (res.ok) setStatusData((await res.json()) as StatusResponse);
     } catch {
       /* ignore transient */
     }
-  }, []);
+  }, [isToZero]);
 
   useEffect(() => {
-    fetchStatus();
-    const id = setInterval(fetchStatus, 15_000);
+    if (!isToZero) return;
+    fetchZeroStatus();
+    const id = setInterval(fetchZeroStatus, 15_000);
     return () => clearInterval(id);
-  }, [fetchStatus]);
+  }, [isToZero, fetchZeroStatus]);
 
-  const fetchHistory = useCallback(async () => {
-    if (!address) {
+  const fetchZeroHistory = useCallback(async () => {
+    if (!isToZero || !address) {
       setHistoryData(null);
       return;
     }
@@ -257,34 +337,26 @@ export default function TradeBridgePage() {
     } catch {
       /* ignore */
     }
-  }, [address]);
+  }, [isToZero, address]);
 
   useEffect(() => {
-    fetchHistory();
-    const id = setInterval(fetchHistory, 20_000);
-    return () => clearInterval(id);
-  }, [fetchHistory]);
+    fetchZeroHistory();
+  }, [fetchZeroHistory]);
 
-  const currentChainStatus = useMemo(
-    () => statusData?.chains.find((c) => c.chainId === selectedChainId) ?? null,
-    [statusData, selectedChainId],
-  );
-
-  const refreshBalancesAndOrder = useCallback(async () => {
+  const refreshBalances = useCallback(async () => {
     if (!address) {
       setBalancesByAddr({});
       setQueuedOrder(null);
       return;
     }
-    const rpc = sourceChain.rpcUrls[0];
+    const rpc = fromChain.rpcUrls[0];
     if (!rpc) return;
     try {
-      const provider = new ethers.JsonRpcProvider(rpc, sourceChain.chainId, {
+      const provider = new ethers.JsonRpcProvider(rpc, fromChain.id, {
         staticNetwork: true,
       });
-
       const entries = await Promise.all(
-        availableTokens.map(async (tok): Promise<[string, bigint]> => {
+        fromAvailableTokens.map(async (tok): Promise<[string, bigint]> => {
           const key = tok.isNative ? "native" : tok.address.toLowerCase();
           try {
             if (tok.isNative) {
@@ -299,9 +371,9 @@ export default function TradeBridgePage() {
       );
       setBalancesByAddr(Object.fromEntries(entries));
 
-      if (currentChainStatus?.autoBridgeAddress) {
+      if (isToZero && currentZeroChainStatus?.autoBridgeAddress) {
         const ab = new ethers.Contract(
-          currentChainStatus.autoBridgeAddress,
+          currentZeroChainStatus.autoBridgeAddress,
           ZERO_AUTOBRIDGE_ABI,
           provider,
         );
@@ -321,26 +393,35 @@ export default function TradeBridgePage() {
     } catch {
       /* non-fatal */
     }
-  }, [address, sourceChain, availableTokens, currentChainStatus?.autoBridgeAddress]);
+  }, [
+    address,
+    fromChain,
+    fromAvailableTokens,
+    isToZero,
+    currentZeroChainStatus?.autoBridgeAddress,
+  ]);
 
   useEffect(() => {
-    refreshBalancesAndOrder();
-  }, [refreshBalancesAndOrder]);
+    refreshBalances();
+  }, [refreshBalances]);
 
-  // Allow pasting any ERC-20 address into the Select Token modal search input
+  // Allow pasting any ERC-20 address into the token picker search input
   useEffect(() => {
     const q = tokenSearch.trim();
-    if (!showTokenPicker || !ethers.isAddress(q)) return;
+    if (!tokenPickerMode || !ethers.isAddress(q)) return;
+    const targetChain = tokenPickerMode === "from" ? fromChain : toChain;
+    const targetList =
+      tokenPickerMode === "from" ? fromAvailableTokens : toAvailableTokens;
     const lower = q.toLowerCase();
-    if (availableTokens.some((tok) => tok.address.toLowerCase() === lower)) return;
-    const rpc = sourceChain.rpcUrls[0];
+    if (targetList.some((tok) => tok.address.toLowerCase() === lower)) return;
+    const rpc = targetChain.rpcUrls[0];
     if (!rpc) return;
 
     let cancelled = false;
     setLoadingCustomToken(true);
     (async () => {
       try {
-        const provider = new ethers.JsonRpcProvider(rpc, sourceChain.chainId, {
+        const provider = new ethers.JsonRpcProvider(rpc, targetChain.id, {
           staticNetwork: true,
         });
         const erc = new ethers.Contract(q, ERC20_MIN_ABI, provider);
@@ -358,7 +439,7 @@ export default function TradeBridgePage() {
           };
           setCustomTokens((prev) => ({
             ...prev,
-            [selectedChainId]: [...(prev[selectedChainId] ?? []), item],
+            [targetChain.id]: [...(prev[targetChain.id] ?? []), item],
           }));
         }
       } catch {
@@ -370,42 +451,77 @@ export default function TradeBridgePage() {
     return () => {
       cancelled = true;
     };
-  }, [tokenSearch, showTokenPicker, availableTokens, sourceChain, selectedChainId]);
+  }, [
+    tokenSearch,
+    tokenPickerMode,
+    fromChain,
+    toChain,
+    fromAvailableTokens,
+    toAvailableTokens,
+  ]);
 
   const parsedAmount = useMemo(() => {
-    if (!amountInput || Number(amountInput) <= 0) return 0n;
+    if (!amountInput || Number(amountInput) <= 0 || !fromToken) return 0n;
     try {
-      return ethers.parseUnits(amountInput, selectedToken.decimals);
+      return ethers.parseUnits(amountInput, fromToken.decimals);
     } catch {
       return 0n;
     }
-  }, [amountInput, selectedToken.decimals]);
+  }, [amountInput, fromToken]);
 
+  // Resolve live bridge route via Luca's resolveBridgeRoute
   useEffect(() => {
-    if (selectedToken.symbol === "ZRO" || parsedAmount <= 0n || !address) {
-      setSwapQuote(null);
+    if (
+      !fromToken ||
+      !toToken ||
+      parsedAmount <= 0n ||
+      fromChainId === toChainId
+    ) {
+      setRouteResult(null);
+      setRouteError(null);
+      setQuoting(false);
       return;
     }
     let cancelled = false;
     const timer = setTimeout(async () => {
-      setQuotingSwap(true);
+      setQuoting(true);
+      setRouteError(null);
       try {
-        const res = await fetch("/api/bridge/zero/swap-quote", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chainId: selectedChainId,
-            fromToken: selectedToken.address,
-            fromAmount: parsedAmount.toString(),
-            fromAddress: address,
-          }),
+        const crossAsset =
+          toToken.symbol.toUpperCase() !== fromToken.symbol.toUpperCase();
+        const res = await resolveBridgeRoute({
+          fromChainId,
+          toChain: String(toChainId),
+          asset: fromToken.symbol,
+          amount: amountInput,
+          decimals: fromToken.decimals,
+          isNative: Boolean(fromToken.isNative),
+          tokenAddress: fromToken.isNative ? undefined : fromToken.address,
+          userAddress: address || ethers.ZeroAddress,
+          ...(routePreference !== "auto" ? { route: routePreference } : {}),
+          ...(crossAsset
+            ? {
+                toAsset: toToken.symbol,
+                toTokenAddress: toToken.isNative ? ZERO_ADDRESS : toToken.address,
+                toDecimals: toToken.decimals,
+              }
+            : {}),
         });
-        if (!cancelled && res.ok) setSwapQuote((await res.json()) as SwapQuote);
-        else if (!cancelled) setSwapQuote(null);
-      } catch {
-        if (!cancelled) setSwapQuote(null);
+        if (cancelled) return;
+        if ("error" in res) {
+          setRouteResult(null);
+          setRouteError(res.error);
+        } else {
+          setRouteResult(res);
+          setRouteError(null);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setRouteResult(null);
+          setRouteError(e instanceof Error ? e.message : "Failed to quote bridge route.");
+        }
       } finally {
-        if (!cancelled) setQuotingSwap(false);
+        if (!cancelled) setQuoting(false);
       }
     }, 450);
 
@@ -413,100 +529,92 @@ export default function TradeBridgePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [selectedToken, parsedAmount, address, selectedChainId]);
+  }, [
+    fromChainId,
+    toChainId,
+    fromToken,
+    toToken,
+    parsedAmount,
+    amountInput,
+    address,
+    routePreference,
+  ]);
 
-  const ensureSelectedChain = async () => {
+  const ensureSourceChain = async () => {
     if (!wallet) {
       await connect({ client, wallets: WALLETS, size: "compact" });
       return false;
     }
-    if (activeChain?.id !== selectedChainId) {
+    if (activeChain?.id !== fromChainId) {
       await switchChain(
         defineChain({
-          id: selectedChainId,
-          name: sourceChain.name,
-          rpc: sourceChain.rpcUrls[0],
-          nativeCurrency: {
-            name: sourceChain.nativeSymbol,
-            symbol: sourceChain.nativeSymbol,
-            decimals: 18,
-          },
+          id: fromChain.id,
+          name: fromChain.name,
+          rpc: fromChain.rpcUrls[0],
+          nativeCurrency: fromChain.nativeCurrency,
         }),
       );
     }
     return true;
   };
 
-  const handleSwapToZro = async () => {
-    if (!swapQuote || !address) return;
+  const handleBridge = async () => {
+    if (!routeResult || !fromToken || parsedAmount <= 0n) return;
     try {
-      if (!(await ensureSelectedChain())) return;
-      setBusyLabel("Swapping to ZRO…");
+      if (!(await ensureSourceChain())) return;
       const signer = await getBrowserSigner();
-      if (!selectedToken.isNative && swapQuote.approvalAddress) {
-        const erc = new ethers.Contract(selectedToken.address, ERC20_MIN_ABI, signer);
-        const curAllow = BigInt(await erc.allowance(address, swapQuote.approvalAddress));
-        if (curAllow < parsedAmount) {
-          setBusyLabel(`Approving ${selectedToken.symbol}…`);
-          const appTx = await erc.approve(swapQuote.approvalAddress, parsedAmount);
+      const userAddr = address ?? (await signer.getAddress());
+
+      if (!fromToken.isNative && routeResult.spender) {
+        const erc = new ethers.Contract(fromToken.address, ERC20_MIN_ABI, signer);
+        const allow = BigInt(await erc.allowance(userAddr, routeResult.spender));
+        if (allow < parsedAmount) {
+          setBusyLabel(`Approving ${fromToken.symbol}…`);
+          const appTx = await erc.approve(routeResult.spender, parsedAmount);
           await appTx.wait();
         }
       }
-      setBusyLabel(`Swapping ${selectedToken.symbol} → ZRO…`);
+
+      setBusyLabel(`Bridging ${fromToken.symbol} → ${toChain.shortName}…`);
       const tx = await signer.sendTransaction({
-        to: swapQuote.transactionRequest.to,
-        data: swapQuote.transactionRequest.data,
-        value: BigInt(swapQuote.transactionRequest.value || "0"),
+        to: routeResult.to,
+        data: routeResult.data,
+        value: BigInt(routeResult.value || "0"),
+        ...(routeResult.gasLimit ? { gasLimit: BigInt(routeResult.gasLimit) } : {}),
       });
       await tx.wait();
-      toast.success("Swapped to ZRO! Ready to bridge or queue to Zero.");
-      setSelectedTokenSymbol("ZRO");
-      setAmountInput(Number(ethers.formatEther(BigInt(swapQuote.toAmountMin))).toFixed(4));
-      await refreshBalancesAndOrder();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message.slice(0, 140) : "Swap failed");
-    } finally {
-      setBusyLabel(null);
-    }
-  };
 
-  const handleDirectBridge = async () => {
-    if (!address || parsedAmount <= 0n) return;
-    try {
-      if (!(await ensureSelectedChain())) return;
-      const signer = await getBrowserSigner();
-      const autoBridgeAddr = currentChainStatus?.autoBridgeAddress;
-
-      if (autoBridgeAddr) {
-        const zro = new ethers.Contract(ZRO_OFT_ADDRESS, ZRO_OFT_ABI, signer);
-        const allow = BigInt(await zro.allowance(address, autoBridgeAddr));
-        if (allow < parsedAmount) {
-          setBusyLabel("Approving ZRO…");
-          const txA = await zro.approve(autoBridgeAddr, parsedAmount);
-          await txA.wait();
-        }
-        const ab = new ethers.Contract(autoBridgeAddr, ZERO_AUTOBRIDGE_ABI, signer);
-        setBusyLabel("Quoting LayerZero fee…");
-        const q = await ab.quoteBridge(address, parsedAmount);
-        const nativeFee = BigInt(q.nativeFee ?? q[0]);
-        setBusyLabel("Bridging ZRO to Zero…");
-        const tx = await ab.bridgeDirect(parsedAmount, { value: nativeFee });
-        await tx.wait();
-      } else {
-        const oft = new ethers.Contract(ZRO_OFT_ADDRESS, ZRO_OFT_ABI, signer);
-        const sp = buildZeroSendParam(address, parsedAmount);
-        setBusyLabel("Quoting LayerZero fee…");
-        const mf = await oft.quoteSend(sp, false);
-        const nativeFee = BigInt(mf.nativeFee ?? mf[0]);
-        setBusyLabel("Bridging ZRO to Zero…");
-        const tx = await oft.send(sp, { nativeFee, lzTokenFee: 0n }, address, {
-          value: nativeFee,
+      if (routeResult.provider === "lifi") {
+        void fetch("/api/bridge/record", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            txHash: tx.hash,
+            sourceChainId: fromChainId,
+            wallet: userAddr,
+            amount: amountInput,
+            symbol: fromToken.symbol,
+          }),
+        }).catch(() => {});
+      } else if (routeResult.provider === "synthra" && routeResult.statusRequestId) {
+        recordSynthraPending(userAddr, {
+          txHash: tx.hash,
+          requestId: routeResult.statusRequestId,
+          sourceChainId: fromChainId,
+          destinationChainId: toChainId,
+          destinationChainName: toChain.shortName,
+          amount: amountInput,
+          symbol: fromToken.symbol,
+          createdAt: Date.now(),
         });
-        await tx.wait();
       }
-      toast.success("ZRO bridged to Zero! Track delivery below.");
+
+      toast.success(
+        `Bridged ${amountInput} ${fromToken.symbol} to ${toChain.shortName}!`,
+      );
       setAmountInput("");
-      await Promise.all([refreshBalancesAndOrder(), fetchHistory()]);
+      setRouteResult(null);
+      await Promise.all([refreshBalances(), fetchZeroHistory(), fetchZeroStatus()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message.slice(0, 140) : "Bridge failed");
     } finally {
@@ -514,55 +622,21 @@ export default function TradeBridgePage() {
     }
   };
 
-  const handleJoinQueue = async () => {
-    if (!address || parsedAmount <= 0n || !currentChainStatus?.autoBridgeAddress) return;
+  const handleCancelZeroQueue = async () => {
+    if (!address || !currentZeroChainStatus?.autoBridgeAddress) return;
     try {
-      if (!(await ensureSelectedChain())) return;
-      const signer = await getBrowserSigner();
-      const abAddr = currentChainStatus.autoBridgeAddress;
-      const zro = new ethers.Contract(ZRO_OFT_ADDRESS, ZRO_OFT_ABI, signer);
-
-      const allow = BigInt(await zro.allowance(address, abAddr));
-      if (allow < parsedAmount) {
-        setBusyLabel("1/2 · Approving ZRO…");
-        const appTx = await zro.approve(abAddr, parsedAmount);
-        await appTx.wait();
-      }
-
-      const depositWei = ethers.parseEther(queueDepositInput || sourceChain.defaultQueueDeposit);
-      const maxNativeFeeWei = ethers.parseEther(sourceChain.defaultMaxNativeFee);
-      const validUntil = Math.floor(Date.now() / 1000) + 14 * 86400;
-
-      setBusyLabel("2/2 · Enrolling in Auto-Queue…");
-      const ab = new ethers.Contract(abAddr, ZERO_AUTOBRIDGE_ABI, signer);
-      const tx = await ab.enroll(parsedAmount, maxNativeFeeWei, 0n, validUntil, {
-        value: depositWei,
-      });
-      await tx.wait();
-      toast.success("Queued! Keeper bridges your ZRO the second LayerZero opens the route.");
-      await Promise.all([refreshBalancesAndOrder(), fetchStatus()]);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message.slice(0, 140) : "Queue enroll failed");
-    } finally {
-      setBusyLabel(null);
-    }
-  };
-
-  const handleCancelQueue = async () => {
-    if (!address || !currentChainStatus?.autoBridgeAddress) return;
-    try {
-      if (!(await ensureSelectedChain())) return;
+      if (!(await ensureSourceChain())) return;
       setBusyLabel("Cancelling & reclaiming deposit…");
       const signer = await getBrowserSigner();
       const ab = new ethers.Contract(
-        currentChainStatus.autoBridgeAddress,
+        currentZeroChainStatus.autoBridgeAddress,
         ZERO_AUTOBRIDGE_ABI,
         signer,
       );
       const tx = await ab.cancel();
       await tx.wait();
       toast.success("Queue cancelled — 100% of your gas deposit has been refunded.");
-      await Promise.all([refreshBalancesAndOrder(), fetchStatus()]);
+      await Promise.all([refreshBalances(), fetchZeroStatus()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message.slice(0, 140) : "Cancel failed");
     } finally {
@@ -570,91 +644,59 @@ export default function TradeBridgePage() {
     }
   };
 
-  const handleAddZeroToWallet = async () => {
-    const rpc = statusData?.zeroRpc;
-    if (!rpc) return;
-    const eth = (window as unknown as { ethereum?: ethers.Eip1193Provider }).ethereum;
-    if (!eth) return toast.error("Install MetaMask or Rabby to add Zero.");
-    try {
-      await eth.request({
-        method: "wallet_addEthereumChain",
-        params: [
-          {
-            chainId: `0x${ZERO_CHAIN_ID.toString(16)}`,
-            chainName: "Zero",
-            nativeCurrency: { name: "LayerZero", symbol: "ZRO", decimals: 18 },
-            rpcUrls: [rpc],
-            blockExplorerUrls: ["https://layerzeroscan.com"],
-          },
-        ],
-      });
-      toast.success("Zero network added to your wallet.");
-    } catch {
-      toast.error("Wallet rejected adding Zero.");
-    }
+  const handleFlipChains = () => {
+    if (toChain.rpcUrls.length === 0 || toChainId === ZERO_CHAIN_ID) return;
+    const prevFrom = fromChainId;
+    const prevTo = toChainId;
+    const prevFromSym = fromToken?.symbol;
+    const prevToSym = toToken?.symbol;
+    setFromChainId(prevTo);
+    setToChainId(prevFrom);
+    if (prevToSym) setFromTokenSymbol(prevToSym);
+    if (prevFromSym) setToTokenSymbol(prevFromSym);
   };
 
   const setPercent = (pct: number) => {
-    if (tokenBalance <= 0n) return;
+    if (!fromToken || tokenBalance <= 0n) return;
     const val = (tokenBalance * BigInt(pct)) / 100n;
-    const formatted = Number(ethers.formatUnits(val, selectedToken.decimals));
+    const formatted = Number(ethers.formatUnits(val, fromToken.decimals));
     setAmountInput(formatted > 0 ? formatted.toFixed(6).replace(/\.?0+$/, "") : "");
   };
 
-  const isRouteOpen = Boolean(currentChainStatus?.open);
-  const needsSwapFirst = selectedToken.symbol !== "ZRO";
-  const feePct = (ZERO_FEE_BPS / 100).toFixed(2);
-  const pricesUsd = statusData?.pricesUsd ?? {};
-
-  const estimatedZroOut = useMemo(() => {
+  const estimatedOut = useMemo(() => {
     if (parsedAmount <= 0n) return "";
-    if (needsSwapFirst) {
-      if (quotingSwap) return "…";
-      if (!swapQuote) return "";
-      const net = (BigInt(swapQuote.toAmount) * BigInt(10_000 - ZERO_FEE_BPS)) / 10_000n;
-      return Number(ethers.formatEther(net)).toFixed(4).replace(/\.?0+$/, "");
+    if (quoting) return "…";
+    if (!routeResult) return "";
+    if (routeResult.receivedUnits) {
+      const dec = routeResult.toDecimals ?? toToken?.decimals ?? fromToken?.decimals ?? 18;
+      const num = Number(ethers.formatUnits(BigInt(routeResult.receivedUnits), dec));
+      if (Number.isFinite(num) && num > 0) {
+        return num.toFixed(6).replace(/\.?0+$/, "");
+      }
     }
-    const fee = currentChainStatus?.autoBridgeAddress
-      ? (parsedAmount * BigInt(ZERO_FEE_BPS)) / 10_000n
-      : 0n;
-    return Number(ethers.formatEther(parsedAmount - fee)).toFixed(4).replace(/\.?0+$/, "");
-  }, [parsedAmount, needsSwapFirst, quotingSwap, swapQuote, currentChainStatus?.autoBridgeAddress]);
+    if (fromToken && toToken && fromToken.symbol === toToken.symbol) {
+      return amountInput;
+    }
+    return "";
+  }, [parsedAmount, quoting, routeResult, toToken, fromToken, amountInput]);
 
-  const fromUsdText = useMemo(() => {
-    if (parsedAmount <= 0n) return null;
-    if (needsSwapFirst && swapQuote?.fromAmountUSD) {
-      return formatUsd(Number(swapQuote.fromAmountUSD));
-    }
-    const price = pricesUsd[selectedToken.symbol.toUpperCase()];
-    if (!price) return null;
-    return formatUsd(Number(ethers.formatUnits(parsedAmount, selectedToken.decimals)) * price);
-  }, [parsedAmount, needsSwapFirst, swapQuote, pricesUsd, selectedToken]);
-
-  const toUsdText = useMemo(() => {
-    if (!estimatedZroOut || estimatedZroOut === "…") return null;
-    if (needsSwapFirst && swapQuote?.toAmountUSD) {
-      const netUsd = Number(swapQuote.toAmountUSD) * (1 - ZERO_FEE_BPS / 10_000);
-      return formatUsd(netUsd);
-    }
-    const zroPrice = pricesUsd.ZRO;
-    if (!zroPrice) return null;
-    return formatUsd(Number(estimatedZroOut) * zroPrice);
-  }, [estimatedZroOut, needsSwapFirst, swapQuote, pricesUsd]);
+  const activePickerChain = tokenPickerMode === "from" ? fromChain : toChain;
+  const activePickerTokens =
+    tokenPickerMode === "from" ? fromAvailableTokens : toAvailableTokens;
 
   const modalTokens = useMemo(() => {
     const q = tokenSearch.trim().toLowerCase();
     const filtered = q
-      ? availableTokens.filter(
+      ? activePickerTokens.filter(
           (tok) =>
             tok.symbol.toLowerCase().includes(q) ||
             tok.name.toLowerCase().includes(q) ||
             tok.address.toLowerCase() === q,
         )
-      : availableTokens;
+      : activePickerTokens;
 
+    if (tokenPickerMode !== "from") return filtered;
     return [...filtered].sort((a, c) => {
-      if (a.symbol === "ZRO") return -1;
-      if (c.symbol === "ZRO") return 1;
       const aKey = a.isNative ? "native" : a.address.toLowerCase();
       const cKey = c.isNative ? "native" : c.address.toLowerCase();
       const aBal = balancesByAddr[aKey] ?? 0n;
@@ -664,7 +706,17 @@ export default function TradeBridgePage() {
       if (aHas !== cHas) return cHas - aHas;
       return 0;
     });
-  }, [availableTokens, tokenSearch, balancesByAddr]);
+  }, [activePickerTokens, tokenSearch, tokenPickerMode, balancesByAddr]);
+
+  const zeroPricesUsd = statusData?.pricesUsd ?? {};
+  const fromUsdText = useMemo(() => {
+    if (!fromToken || parsedAmount <= 0n) return null;
+    const price = zeroPricesUsd[fromToken.symbol.toUpperCase()];
+    if (!price) return null;
+    return formatUsd(Number(ethers.formatUnits(parsedAmount, fromToken.decimals)) * price);
+  }, [fromToken, parsedAmount, zeroPricesUsd]);
+
+  const canFlip = toChain.rpcUrls.length > 0 && toChainId !== ZERO_CHAIN_ID;
 
   return (
     <div className={t.card}>
@@ -685,7 +737,7 @@ export default function TradeBridgePage() {
         </div>
       </div>
 
-      {/* FROM WELL — exact Swap .box.deep */}
+      {/* FROM WELL */}
       <div className={`${t.box} ${t.deep}`}>
         <div className={t.bl}>
           <span className={b.chainRow}>
@@ -693,10 +745,10 @@ export default function TradeBridgePage() {
             <button
               type="button"
               className={b.selectBtn}
-              onClick={() => setShowChainPicker(true)}
+              onClick={() => setChainPickerMode("from")}
             >
-              <ChainIcon id={CHAIN_ICON_ID[sourceChain.chainId]} size={16} />
-              {sourceChain.shortName}
+              <ChainIcon id={fromChain.iconId} size={16} />
+              {fromChain.shortName}
               <Chevron size={11} />
             </button>
           </span>
@@ -711,44 +763,66 @@ export default function TradeBridgePage() {
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value.replace(/[^0-9.]/g, ""))}
           />
-          <button
-            type="button"
-            className={t.pill}
-            onClick={() => setShowTokenPicker(true)}
-          >
-            <span className={`${t.tki} ${t.tkiArt}`}>
-              <TokenIcon symbol={selectedToken.symbol} size={26} />
-            </span>
-            {selectedToken.symbol}
-            <Chevron size={12} className={t.cv} />
-          </button>
+          {fromToken && (
+            <button
+              type="button"
+              className={t.pill}
+              onClick={() => {
+                setTokenSearch("");
+                setTokenPickerMode("from");
+              }}
+            >
+              <span className={`${t.tki} ${t.tkiArt}`}>
+                <TokenIcon symbol={fromToken.symbol} size={26} />
+              </span>
+              {fromToken.symbol}
+              <Chevron size={12} className={t.cv} />
+            </button>
+          )}
         </div>
 
         <div className={t.sub}>
           <span className={fromUsdText ? t.usdValue : undefined}>
-            {fromUsdText ??
-              (needsSwapFirst ? `Swaps to ZRO via LI.FI` : `Canonical LayerZero OFT`)}
+            {fromUsdText ?? (fromToken?.isNative ? "Native gas" : fromToken?.name ?? "")}
           </span>
           <span>
             Balance:{" "}
             <b onClick={() => setPercent(100)}>
-              {formatBal(tokenBalance, selectedToken.decimals)}
+              {fromToken ? formatBal(tokenBalance, fromToken.decimals) : "0"}
             </b>
           </span>
         </div>
       </div>
 
-      {/* CENTER ARROW DIVIDER — exact Swap .linkRow + .arw */}
+      {/* CENTER ARROW DIVIDER */}
       <div className={t.linkRow}>
-        <div className={t.arw} aria-hidden="true">
+        <button
+          type="button"
+          className={t.arw}
+          onClick={handleFlipChains}
+          disabled={!canFlip}
+          aria-label="Swap source and destination chains"
+          title={canFlip ? "Swap chains" : "Destination chain is receive-only"}
+        >
           ↓
-        </div>
+        </button>
       </div>
 
-      {/* TO WELL — exact Swap .box.raised locked to Zero */}
+      {/* TO WELL */}
       <div className={`${t.box} ${t.raised}`}>
         <div className={t.bl}>
-          To · Zero Mainnet (Trading Day 1 · {ZERO_LAUNCH_DATE})
+          <span className={b.chainRow}>
+            <span>To</span>
+            <button
+              type="button"
+              className={b.selectBtn}
+              onClick={() => setChainPickerMode("to")}
+            >
+              <ChainIcon id={toChain.iconId} size={16} />
+              {toChain.shortName}
+              <Chevron size={11} />
+            </button>
+          </span>
         </div>
 
         <div className={t.amt}>
@@ -757,42 +831,47 @@ export default function TradeBridgePage() {
             type="text"
             readOnly
             placeholder="0"
-            value={estimatedZroOut}
+            value={estimatedOut}
           />
-          <span className={`${t.pill} ${b.zeroPillLocked}`}>
-            <span className={`${t.tki} ${t.tkiArt}`}>
-              <ChainIcon id="zero" size={26} />
-            </span>
-            ZRO
-          </span>
+          {toToken && (
+            <button
+              type="button"
+              className={
+                isToZero ? `${t.pill} ${b.zeroPillLocked}` : t.pill
+              }
+              disabled={isToZero}
+              onClick={() => {
+                if (isToZero) return;
+                setTokenSearch("");
+                setTokenPickerMode("to");
+              }}
+            >
+              <span className={`${t.tki} ${t.tkiArt}`}>
+                <TokenIcon symbol={toToken.symbol} size={26} />
+              </span>
+              {toToken.symbol}
+              {!isToZero && <Chevron size={12} className={t.cv} />}
+            </button>
+          )}
         </div>
 
         <div className={t.sub}>
-          <span className={toUsdText ? t.usdValue : undefined}>
-            {toUsdText ??
-              (address
-                ? `To ${address.slice(0, 6)}…${address.slice(-4)} on Zero`
-                : "Delivered to your same address on Zero")}
+          <span>
+            {address
+              ? `To ${address.slice(0, 6)}…${address.slice(-4)} on ${toChain.shortName}`
+              : `Delivered to your address on ${toChain.shortName}`}
           </span>
-          <span>Native gas</span>
+          <span>
+            {isToZero
+              ? "Native gas"
+              : toToken?.isNative
+                ? "Native gas"
+                : toToken?.name ?? ""}
+          </span>
         </div>
       </div>
 
-      {/* Refundable gas deposit input when queuing */}
-      {!isRouteOpen && currentChainStatus?.autoBridgeAddress && !needsSwapFirst && (
-        <div className={b.depositRow}>
-          <span>Refundable gas deposit ({sourceChain.nativeSymbol})</span>
-          <input
-            className={b.depositInput}
-            type="text"
-            inputMode="decimal"
-            value={queueDepositInput}
-            onChange={(e) => setQueueDepositInput(e.target.value.replace(/[^0-9.]/g, ""))}
-          />
-        </div>
-      )}
-
-      {/* Primary CTA — exact Swap .cta */}
+      {/* Primary CTA */}
       {!wallet ? (
         <button
           type="button"
@@ -801,218 +880,165 @@ export default function TradeBridgePage() {
         >
           Connect Wallet
         </button>
-      ) : needsSwapFirst ? (
-        <button
-          type="button"
-          className={t.cta}
-          disabled={!swapQuote || Boolean(busyLabel)}
-          onClick={handleSwapToZro}
-        >
-          {busyLabel ||
-            (quotingSwap
-              ? "Quoting swap…"
-              : parsedAmount <= 0n
-                ? "Enter an amount"
-                : `Step 1 · Swap ${selectedToken.symbol} → ZRO`)}
-        </button>
-      ) : isRouteOpen ? (
-        <button
-          type="button"
-          className={t.cta}
-          disabled={parsedAmount <= 0n || Boolean(busyLabel)}
-          onClick={handleDirectBridge}
-        >
-          {busyLabel ||
-            (parsedAmount <= 0n ? "Enter an amount" : `Bridge ${amountInput} ZRO to Zero`)}
-        </button>
       ) : (
         <button
           type="button"
           className={t.cta}
-          disabled={
-            parsedAmount <= 0n ||
-            !currentChainStatus?.autoBridgeAddress ||
-            Boolean(busyLabel)
-          }
-          onClick={handleJoinQueue}
+          disabled={!routeResult || parsedAmount <= 0n || quoting || Boolean(busyLabel)}
+          onClick={handleBridge}
         >
           {busyLabel ||
-            (parsedAmount <= 0n
-              ? "Enter an amount"
-              : currentChainStatus?.autoBridgeAddress
-                ? "Approve ZRO & Join Auto-Queue"
-                : `Route Closed · Auto-Queue deploying on ${sourceChain.shortName}`)}
+            (quoting
+              ? "Finding best bridge route…"
+              : parsedAmount <= 0n
+                ? "Enter an amount"
+                : routeError
+                  ? "Route unavailable"
+                  : !routeResult
+                    ? "Enter an amount"
+                    : routeResult.provider === "zero-queue"
+                      ? `Queue ${amountInput} ZRO → Zero`
+                      : `Bridge ${amountInput} ${fromToken?.symbol ?? ""} → ${toChain.shortName}`)}
         </button>
       )}
 
-      {/* Active queue cancel button if user is already enrolled */}
-      {queuedOrder && (
+      {/* Route error notice */}
+      {routeError && parsedAmount > 0n && !quoting && (
+        <div className={b.notice}>{routeError}</div>
+      )}
+
+      {/* Active Zero queue cancel button if user is enrolled */}
+      {isToZero && queuedOrder && (
         <button
           type="button"
           className={b.cancelBtn}
           disabled={Boolean(busyLabel)}
-          onClick={handleCancelQueue}
+          onClick={handleCancelZeroQueue}
         >
           Cancel {Number(ethers.formatEther(queuedOrder.amount)).toFixed(2)} ZRO Queue &amp;
           Reclaim 100% Deposit
         </button>
       )}
 
-      {/* Compact 1-line quote / route status footer */}
+      {/* Compact quote / route status footer */}
       <div className={t.quote}>
         <span>
           Route:{" "}
           <b>
-            {isRouteOpen
-              ? `OPEN (${currentChainStatus?.nativeFeeFormatted ?? "~"} ${sourceChain.nativeSymbol})`
-              : "CLOSED · Auto-Queue"}
+            {quoting
+              ? "Quoting…"
+              : routeResult
+                ? `${providerLabel(routeResult.provider)} (${formatEta(routeResult.etaSeconds)})`
+                : `${fromChain.shortName} → ${toChain.shortName}`}
           </b>
         </span>
-        <span>
-          Fee: <b>{feePct}% · Ownerless</b>
-        </span>
+        {routeResult?.alternative ? (
+          <button
+            type="button"
+            className={t.qk}
+            onClick={() => setRoutePreference(routeResult.alternative!.route)}
+          >
+            Switch to {providerLabel(routeResult.alternative.provider)} (
+            {formatEta(routeResult.alternative.etaSeconds)})
+          </button>
+        ) : (
+          <span>
+            {isToZero
+              ? `Fee: ${(ZERO_FEE_BPS / 100).toFixed(2)}%`
+              : "Powered by Kaleido Router"}
+          </span>
+        )}
       </div>
 
-      {/* Compact pre-RPC one-way warning */}
-      {!statusData?.zeroRpc && (
+      {/* Zero-specific status & history when bridging to Zero Mainnet */}
+      {isToZero && !statusData?.zeroRpc && (
         <div className={b.notice}>
           <strong>One-way until {ZERO_LAUNCH_DATE}:</strong> Zero has no public RPC yet. Bridged
           $ZRO lands at your same address as native gas coin until mainnet &amp; RPC launch.
         </div>
       )}
 
-      {/* Your ZRO on Zero — directly underneath the Bridge card */}
-      <div className={`${t.box} ${t.raised}`} style={{ marginTop: 10 }}>
-        <div className={t.kv} style={{ paddingTop: 0 }}>
-          <span className={b.chainRow}>
-            <ChainIcon id="zero" size={18} />
-            <b>Your ZRO on Zero</b>
-          </span>
-          <span className={b.routeMeta}>LayerZero Scan</span>
-        </div>
-
-        <div className={b.statRow}>
-          <div className={b.statTile}>
-            <span className={b.statLabel}>Delivered on Zero</span>
-            <span className={b.statVal}>
-              {historyData?.liveBalanceZro ?? historyData?.deliveredTotalZro ?? "0"} ZRO
+      {isToZero && (
+        <div className={`${t.box} ${t.raised}`} style={{ marginTop: 10 }}>
+          <div className={t.kv} style={{ paddingTop: 0 }}>
+            <span className={b.chainRow}>
+              <ChainIcon id="zero" size={18} />
+              <b>Your ZRO on Zero</b>
             </span>
+            <span className={b.routeMeta}>LayerZero Scan</span>
           </div>
-          <div className={b.statTile}>
-            <span className={b.statLabel}>In-Flight</span>
-            <span className={b.statVal}>{historyData?.inflightTotalZro ?? "0"} ZRO</span>
-          </div>
-        </div>
 
-        <button
-          type="button"
-          className={t.cta}
-          style={{ marginTop: 0, marginBottom: 10, padding: "12px 14px", fontSize: 14 }}
-          disabled={!statusData?.zeroRpc}
-          onClick={handleAddZeroToWallet}
-        >
-          {statusData?.zeroRpc
-            ? `Add Zero (Chain ID ${ZERO_CHAIN_ID}) to Wallet`
-            : `Add Zero to Wallet · Unlocks ${ZERO_LAUNCH_DATE}`}
-        </button>
-
-        <div className={b.routeList}>
-          {!address ? (
-            <div className={b.empty}>Connect your wallet to see Zero transfers.</div>
-          ) : historyData && historyData.transfers.length > 0 ? (
-            historyData.transfers.slice(0, 8).map((tx) => (
-              <a
-                key={tx.guid}
-                href={tx.scanUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={b.txLink}
-              >
-                <span>
-                  {tx.srcChainName} → Zero {tx.amountZro ? `· ${tx.amountZro} ZRO` : ""}
-                </span>
-                <span className={tx.status === "DELIVERED" ? b.badgeOpen : b.badgeClosed}>
-                  {tx.status} ↗
-                </span>
-              </a>
-            ))
-          ) : (
-            <div className={b.empty}>
-              No Zero transfers yet for {address.slice(0, 6)}…{address.slice(-4)}.
+          <div className={b.statRow}>
+            <div className={b.statTile}>
+              <span className={b.statLabel}>Delivered on Zero</span>
+              <span className={b.statVal}>
+                {historyData?.liveBalanceZro ?? historyData?.deliveredTotalZro ?? "0"} ZRO
+              </span>
             </div>
-          )}
-        </div>
-      </div>
+            <div className={b.statTile}>
+              <span className={b.statLabel}>In-Flight</span>
+              <span className={b.statVal}>{historyData?.inflightTotalZro ?? "0"} ZRO</span>
+            </div>
+          </div>
 
-      {/* Live LayerZero Routes — directly underneath */}
-      <div className={`${t.box} ${t.raised}`} style={{ marginTop: 6 }}>
-        <div className={t.kv} style={{ paddingTop: 0 }}>
-          <b>Live LayerZero Routes ({statusData?.openCount ?? 0}/7 open)</b>
-          <button type="button" className={t.qk} onClick={fetchStatus}>
-            Refresh
-          </button>
+          <div className={b.routeList}>
+            {!address ? (
+              <div className={b.empty}>Connect your wallet to see Zero transfers.</div>
+            ) : historyData && historyData.transfers.length > 0 ? (
+              historyData.transfers.slice(0, 8).map((tx) => (
+                <a
+                  key={tx.guid}
+                  href={tx.scanUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={b.txLink}
+                >
+                  <span>
+                    {tx.srcChainName} → Zero {tx.amountZro ? `· ${tx.amountZro} ZRO` : ""}
+                  </span>
+                  <span className={tx.status === "DELIVERED" ? b.badgeOpen : b.badgeClosed}>
+                    {tx.status} ↗
+                  </span>
+                </a>
+              ))
+            ) : (
+              <div className={b.empty}>
+                No Zero transfers yet for {address.slice(0, 6)}…{address.slice(-4)}.
+              </div>
+            )}
+          </div>
         </div>
-        <div className={b.routeList}>
-          {(statusData?.chains ?? ZERO_SOURCE_CHAINS.map((c) => ({
-            key: c.key,
-            chainId: c.chainId,
-            name: c.name,
-            shortName: c.shortName,
-            nativeSymbol: c.nativeSymbol,
-            open: false,
-            nativeFeeWei: null,
-            nativeFeeFormatted: null,
-            autoBridgeAddress: null,
-            queueLength: null,
-          }))).map((row) => (
-            <button
-              key={row.chainId}
-              type="button"
-              className={`${b.routeRow} ${row.chainId === selectedChainId ? b.routeRowActive : ""}`}
-              onClick={() => setSelectedChainId(row.chainId)}
-            >
-              <span className={b.chainRow}>
-                <ChainIcon id={CHAIN_ICON_ID[row.chainId]} size={20} />
-                {row.name}
-              </span>
-              <span className={b.routeRight}>
-                <span className={b.routeMeta}>
-                  {row.open && row.nativeFeeFormatted
-                    ? `${row.nativeFeeFormatted} ${row.nativeSymbol}`
-                    : row.queueLength !== null
-                      ? `${row.queueLength} queued`
-                      : "—"}
-                </span>
-                <span className={row.open ? b.badgeOpen : b.badgeClosed}>
-                  {row.open ? "OPEN" : "CLOSED"}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
-      {/* Source Network Modal */}
-      {showChainPicker && (
+      {/* Source / Destination Chain Picker Modal */}
+      {chainPickerMode && (
         <Portal>
           <div
             className={m.overlay}
-            onClick={() => setShowChainPicker(false)}
+            onClick={() => setChainPickerMode(null)}
             role="presentation"
           >
             <div
               className={m.modal}
               role="dialog"
               aria-modal="true"
-              aria-label="Select source network"
+              aria-label={
+                chainPickerMode === "from"
+                  ? "Select source network"
+                  : "Select destination network"
+              }
               onClick={(e) => e.stopPropagation()}
             >
               <div className={m.mh}>
-                <span className={m.mt}>Select source network</span>
+                <span className={m.mt}>
+                  {chainPickerMode === "from"
+                    ? "Select source network"
+                    : "Select destination network"}
+                </span>
                 <button
                   type="button"
                   className={m.mx}
-                  onClick={() => setShowChainPicker(false)}
+                  onClick={() => setChainPickerMode(null)}
                   aria-label="Close"
                 >
                   ✕
@@ -1020,37 +1046,51 @@ export default function TradeBridgePage() {
               </div>
               <div className={m.mb}>
                 <div className={m.list}>
-                  {ZERO_SOURCE_CHAINS.map((c) => {
-                    const st = statusData?.chains.find((x) => x.chainId === c.chainId);
-                    const isSelected = c.chainId === selectedChainId;
+                  {(chainPickerMode === "from" ? SOURCE_CHAINS : MAINNET_CHAINS).map((c) => {
+                    const isSelected =
+                      chainPickerMode === "from" ? c.id === fromChainId : c.id === toChainId;
+                    const isSameAsOther =
+                      chainPickerMode === "from" ? c.id === toChainId : c.id === fromChainId;
                     return (
                       <button
-                        key={c.chainId}
+                        key={c.id}
                         type="button"
                         className={m.row}
                         onClick={() => {
-                          setSelectedChainId(c.chainId);
-                          setShowChainPicker(false);
+                          if (chainPickerMode === "from") {
+                            if (c.id === toChainId && canFlip) {
+                              setToChainId(fromChainId);
+                            } else if (c.id === toChainId) {
+                              const nextTo = MAINNET_CHAINS.find((x) => x.id !== c.id);
+                              if (nextTo) setToChainId(nextTo.id);
+                            }
+                            setFromChainId(c.id);
+                          } else {
+                            if (c.id === fromChainId) {
+                              const nextFrom = SOURCE_CHAINS.find((x) => x.id !== c.id);
+                              if (nextFrom) setFromChainId(nextFrom.id);
+                            }
+                            setToChainId(c.id);
+                          }
+                          setChainPickerMode(null);
                         }}
                       >
                         <span className={m.tki}>
-                          <ChainIcon id={CHAIN_ICON_ID[c.chainId]} size={22} />
+                          <ChainIcon id={c.iconId} size={22} />
                         </span>
                         <div className={m.rb}>
                           <div className={m.rn}>{c.name}</div>
                           <div className={m.rs}>
-                            {st?.open
-                              ? `Route open · ${st.nativeFeeFormatted ?? "~"} ${c.nativeSymbol}`
-                              : "Route closed · Auto-Queue"}
+                            {c.id === ZERO_CHAIN_ID
+                              ? "Zero Mainnet · Canonical ZRO"
+                              : `Native ${c.nativeCurrency.symbol}`}
                           </div>
                         </div>
                         {isSelected ? (
                           <span className={m.current}>Selected</span>
-                        ) : st?.open ? (
-                          <span className={m.current}>Open</span>
-                        ) : (
-                          <span className={m.soon}>Closed</span>
-                        )}
+                        ) : isSameAsOther ? (
+                          <span className={m.soon}>Swap</span>
+                        ) : null}
                       </button>
                     );
                   })}
@@ -1061,12 +1101,12 @@ export default function TradeBridgePage() {
         </Portal>
       )}
 
-      {/* Source Token Modal — full token list, live balances, search & paste 0x */}
-      {showTokenPicker && (
+      {/* Token Picker Modal */}
+      {tokenPickerMode && (
         <Portal>
           <div
             className={m.overlay}
-            onClick={() => setShowTokenPicker(false)}
+            onClick={() => setTokenPickerMode(null)}
             role="presentation"
           >
             <div
@@ -1077,11 +1117,13 @@ export default function TradeBridgePage() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className={m.mh}>
-                <span className={m.mt}>Select token on {sourceChain.shortName}</span>
+                <span className={m.mt}>
+                  Select token on {activePickerChain.shortName}
+                </span>
                 <button
                   type="button"
                   className={m.mx}
-                  onClick={() => setShowTokenPicker(false)}
+                  onClick={() => setTokenPickerMode(null)}
                   aria-label="Close"
                 >
                   ✕
@@ -1100,27 +1142,31 @@ export default function TradeBridgePage() {
                 <div className={m.list}>
                   {loadingCustomToken && (
                     <div className={b.empty}>
-                      Looking up token contract on {sourceChain.shortName}…
+                      Looking up token contract on {activePickerChain.shortName}…
                     </div>
                   )}
                   {modalTokens.map((tok) => {
-                    const isSelected = tok.symbol === selectedToken.symbol;
+                    const isSelected =
+                      tokenPickerMode === "from"
+                        ? tok.symbol === fromToken?.symbol
+                        : tok.symbol === toToken?.symbol;
                     const key = tok.isNative ? "native" : tok.address.toLowerCase();
-                    const rawBal = balancesByAddr[key] ?? 0n;
-                    const balText = formatBal(rawBal, tok.decimals);
-                    const price = pricesUsd[tok.symbol.toUpperCase()];
-                    const usdText =
-                      rawBal > 0n && price
-                        ? formatUsd(Number(ethers.formatUnits(rawBal, tok.decimals)) * price)
-                        : null;
+                    const rawBal =
+                      tokenPickerMode === "from" ? (balancesByAddr[key] ?? 0n) : 0n;
+                    const balText =
+                      tokenPickerMode === "from" ? formatBal(rawBal, tok.decimals) : "";
                     return (
                       <button
                         key={`${tok.symbol}-${tok.address}`}
                         type="button"
                         className={m.row}
                         onClick={() => {
-                          setSelectedTokenSymbol(tok.symbol);
-                          setShowTokenPicker(false);
+                          if (tokenPickerMode === "from") {
+                            setFromTokenSymbol(tok.symbol);
+                          } else {
+                            setToTokenSymbol(tok.symbol);
+                          }
+                          setTokenPickerMode(null);
                         }}
                       >
                         <span className={m.tki}>
@@ -1128,26 +1174,19 @@ export default function TradeBridgePage() {
                         </span>
                         <div className={m.rb}>
                           <div className={m.rn}>{tok.symbol}</div>
-                          <div className={m.rs}>
-                            {tok.symbol === "ZRO"
-                              ? "Direct LayerZero OFT → Zero"
-                              : tok.name}
-                          </div>
+                          <div className={m.rs}>{tok.name}</div>
                         </div>
                         <div className={b.tokBalCol}>
-                          <span className={b.tokBalVal}>{balText}</span>
-                          {usdText ? (
-                            <span className={b.tokBalUsd}>{usdText}</span>
-                          ) : isSelected ? (
-                            <span className={b.tokBalUsd}>Selected</span>
-                          ) : null}
+                          {balText && <span className={b.tokBalVal}>{balText}</span>}
+                          {isSelected && <span className={b.tokBalUsd}>Selected</span>}
                         </div>
                       </button>
                     );
                   })}
                   {!loadingCustomToken && modalTokens.length === 0 && (
                     <div className={b.empty}>
-                      No matching token. Paste any ERC-20 address on {sourceChain.shortName}.
+                      No matching token. Paste any ERC-20 address on{" "}
+                      {activePickerChain.shortName}.
                     </div>
                   )}
                 </div>
