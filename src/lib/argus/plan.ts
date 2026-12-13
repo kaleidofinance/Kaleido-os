@@ -1,5 +1,5 @@
 import { Interface, getAddress, MaxUint256 } from "ethers";
-import { argusEnabled } from "./addresses";
+import { ARC_USDC, argusEnabled } from "./addresses";
 import { isSnipeWindow } from "./poolMath";
 import { buildArgusSwapTx, PERMIT2, type ArgusSwapTx } from "./swap";
 import type { ArgusLaunch, ArgusPoolState } from "./launch";
@@ -116,7 +116,13 @@ export function buildArgusTradePlan(params: {
       to: inputToken,
       data: erc20.encodeFunctionData("approve", [PERMIT2, MaxUint256]),
       value: 0n,
-      label: `Approve Permit2 to spend ${side === "buy" ? "USDC" : "the token"}`,
+      label: `Approve Permit2 to spend ${
+        side === "buy"
+          ? launch.quoteAsset.toLowerCase() === ARC_USDC.toLowerCase()
+            ? "USDC"
+            : "the quote asset"
+          : "the token"
+      }`,
     },
     {
       kind: "approve-permit2",
