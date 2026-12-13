@@ -151,9 +151,18 @@ export default function LandingPageV3() {
               </div>
 
               <h1 id="v3-hero-title" className={styles.heroTitle}>
-                Meet Luca, the AI agent
-                <br />
-                <span className={styles.heroTitleMuted}>for multi-chain DeFi.</span>
+                <span className={styles.heroDesktop}>
+                  Meet Luca, the AI agent
+                  <br />
+                  <span className={styles.heroTitleMuted}>for multi-chain DeFi.</span>
+                </span>
+                <span className={styles.heroMobile}>
+                  Meet Luca,
+                  <br />
+                  the AI agent <span className={styles.heroTitleMuted}>for</span>
+                  <br />
+                  <span className={styles.heroTitleMuted}>multi-chain DeFi.</span>
+                </span>
               </h1>
 
               <p className={styles.heroLead}>
@@ -170,8 +179,8 @@ export default function LandingPageV3() {
                   <LuArrowUpRight size={16} aria-hidden="true" />
                 </a>
                 <a className={`${styles.btn} ${styles.btnGhost}`} href={`${app}/trade/bridge`}>
-                  <ChainIcon id="zero" size={16} />
-                  Bridge to Zero
+                  <ChainIcon id="arc" size={16} />
+                  Multi-Chain Bridge
                 </a>
                 <a className={`${styles.btn} ${styles.btnGhost}`} href={app}>
                   Launch markets

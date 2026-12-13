@@ -62,6 +62,15 @@
   padding: 8px 12px;
   border-radius: var(--k-r-pill);
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.seasonPick:hover {
+  background: var(--k-brand-dim);
+}
+.seasonPick:active {
+  transform: scale(0.97);
 }
 /* The native menu is drawn by the OS and inherits nothing, so the options need
    an explicit fill or they render as black-on-black in dark mode. */

@@ -34,6 +34,7 @@
 .value {
   font-size: var(--k-fs-xl);
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 .valueLine {
   display: inline-flex;

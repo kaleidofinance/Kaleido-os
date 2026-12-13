@@ -88,6 +88,13 @@
   border-radius: var(--k-r-pill);
   cursor: pointer;
   text-decoration: none;
+  transition:
+    color 140ms ease,
+    background-color 160ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.tb:active {
+  transform: scale(0.97);
 }
 .tb:hover {
   color: var(--k-t1);
@@ -275,11 +282,19 @@
   border: 0;
   font: inherit;
   font-size: var(--k-fs-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--k-t2);
   padding: 4px 10px;
   border-radius: var(--k-r-pill);
   cursor: pointer;
   line-height: 1.4;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.qk:active:not(:disabled) {
+  transform: scale(0.95);
 }
 /* Hover goes brand-tinted — the same --k-brand-dim wash the rest of the app
    uses for an active row. The label stays --k-t1 rather than going brand with
@@ -309,6 +324,7 @@
   font: inherit;
   font-size: 34px;
   font-weight: var(--k-fw-body);
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
   outline: none;
   padding: 0;
@@ -332,7 +348,12 @@
 .sub b {
   color: var(--k-t1);
   font-weight: var(--k-fw-body);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: color 140ms ease;
+}
+.sub b:hover {
+  color: var(--k-brand);
 }
 
 /* Dollar equivalent under each amount. Keep it quiet like the balance line so
@@ -361,6 +382,13 @@
   border-radius: var(--k-r-pill);
   cursor: pointer;
   flex: none;
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pill:active:not(:disabled) {
+  transform: scale(0.97);
 }
 /* A brand wash, not `filter: brightness()`: brightening a translucent fill mostly
    brightens whatever is behind it, which barely registers. */
@@ -458,9 +486,15 @@
   border-radius: var(--k-r-lg);
   cursor: pointer;
   margin-top: 8px;
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .cta:hover:not(:disabled) {
   background: var(--k-brand-hover);
+}
+.cta:active:not(:disabled) {
+  transform: scale(0.985);
 }
 /* Recessed rather than filled with an opaque grey — see `.send:disabled` in
    agent.module.css. This is the one on Swap ("Enter an amount") and on Limit,
