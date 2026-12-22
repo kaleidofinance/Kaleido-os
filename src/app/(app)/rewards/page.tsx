@@ -50,7 +50,7 @@ const ARC_CHAIN = defineChain(
 // so this page and the payload can't drift out of sync (what caused the arcMainnet
 // crash). Reads below stay defensively optional-chained for API/bundle version skew.
 type Status = WaitlistStatus | null;
-type XTaskKey = "link" | "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment";
+type XTaskKey = "link" | "relink" | "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment" | "antseedIntegration" | "antseedIntegrationComment";
 
 const X_HANDLE = "kaleido_finance";
 // The launch post users repost for +100 $kPoint. Defaulted to the live announce
@@ -71,6 +71,7 @@ const PEACH_INTEGRATION_TWEET_ID = "2120892376160075859";
 const SYNTHRA_INTEGRATION_TWEET_ID = "2122674818864533684";
 const TOWER_INTEGRATION_TWEET_ID = "2124101810738680139";
 const ZERO_BRIDGE_INTEGRATION_TWEET_ID = "2125288301833969907";
+const ANTSEED_INTEGRATION_TWEET_ID = "2135398454910234785";
 const bridgeOpenedKey = (address: string) =>
   `kaleido.waitlist.bridge-opened:${address.toLowerCase()}`;
 
@@ -82,7 +83,9 @@ const joinMessage = (address: string) =>
 const xTaskMessage = (address: string, task: XTaskKey) =>
   task === "link"
     ? `Link my X account to the Kaleido waitlist wallet ${address}.`
-    : `Confirm my Kaleido waitlist X ${task} for wallet ${address}.`;
+    : task === "relink"
+      ? `Change my linked X account for Kaleido wallet ${address}.`
+      : `Confirm my Kaleido waitlist X ${task} for wallet ${address}.`;
 const transactionTaskMessage = (address: string) =>
   `Confirm my first Kaleido bridge transaction for wallet ${address}.`;
 
@@ -115,6 +118,8 @@ export default function WaitlistPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [xLinkedCookie, setXLinkedCookie] = useState(false);
+  const [xCookieHandle, setXCookieHandle] = useState<string | null>(null);
+  const [relinkPending, setRelinkPending] = useState(false);
   const [opened, setOpened] = useState<{
     follow: boolean;
     retweet: boolean;
@@ -135,6 +140,8 @@ export default function WaitlistPage() {
     towerIntegrationComment: boolean;
     zeroBridgeIntegration: boolean;
     zeroBridgeIntegrationComment: boolean;
+    antseedIntegration: boolean;
+    antseedIntegrationComment: boolean;
   }>({
     follow: false,
     retweet: false,
@@ -155,6 +162,8 @@ export default function WaitlistPage() {
     towerIntegrationComment: false,
     zeroBridgeIntegration: false,
     zeroBridgeIntegrationComment: false,
+    antseedIntegration: false,
+    antseedIntegrationComment: false,
   });
   const [xBusy, setXBusy] = useState<XTaskKey | null>(null);
   const [transactionBusy, setTransactionBusy] = useState<"bridge" | null>(null);
@@ -163,8 +172,10 @@ export default function WaitlistPage() {
 
   useEffect(() => {
     try {
-      const r = new URLSearchParams(window.location.search).get("ref");
+      const params = new URLSearchParams(window.location.search);
+      const r = params.get("ref");
       if (r) setRef(r);
+      if (params.get("relinkX") === "1") setRelinkPending(true);
     } catch {
       /* no query */
     }
@@ -222,7 +233,10 @@ export default function WaitlistPage() {
   useEffect(() => {
     fetch("/api/waitlist/x")
       .then((r) => r.json())
-      .then((d) => setXLinkedCookie(Boolean(d?.linked)))
+      .then((d) => {
+        setXLinkedCookie(Boolean(d?.linked));
+        setXCookieHandle(typeof d?.handle === "string" ? d.handle : null);
+      })
       .catch(() => {});
   }, [account?.address, xLinkedNow]);
 
@@ -470,8 +484,29 @@ export default function WaitlistPage() {
     }
   }, [xLinkedCookie, postXTask]);
 
+  const onChangeX = useCallback(() => {
+    if (
+      relinkPending &&
+      xLinkedCookie &&
+      (!status?.xHandle || (xCookieHandle && xCookieHandle.toLowerCase() !== status.xHandle.toLowerCase()))
+    ) {
+      void postXTask("relink").then(() => {
+        setRelinkPending(false);
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("relinkX");
+          window.history.replaceState({}, "", url.toString());
+        } catch {
+          /* ignore */
+        }
+      });
+    } else {
+      window.location.href = "/api/auth/twitter?returnTo=" + encodeURIComponent("/rewards?relinkX=1");
+    }
+  }, [relinkPending, xLinkedCookie, xCookieHandle, status?.xHandle, postXTask]);
+
   const openIntent = useCallback(
-    (task: "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment") => {
+    (task: "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment" | "antseedIntegration" | "antseedIntegrationComment") => {
       const url =
         task === "follow"
           ? `https://x.com/intent/follow?screen_name=${X_HANDLE}`
@@ -503,6 +538,10 @@ export default function WaitlistPage() {
                   ? `https://x.com/intent/retweet?tweet_id=${ZERO_BRIDGE_INTEGRATION_TWEET_ID}`
                 : task === "zeroBridgeIntegrationComment"
                   ? `https://x.com/intent/tweet?in_reply_to=${ZERO_BRIDGE_INTEGRATION_TWEET_ID}`
+                : task === "antseedIntegration"
+                  ? `https://x.com/intent/retweet?tweet_id=${ANTSEED_INTEGRATION_TWEET_ID}`
+                : task === "antseedIntegrationComment"
+                  ? `https://x.com/intent/tweet?in_reply_to=${ANTSEED_INTEGRATION_TWEET_ID}`
                 : task === "argus" || task === "argus2"
                   ? `https://x.com/kaleido_finance/status/${ARGUS_TWEET_ID}`
                 : `https://x.com/kaleido_finance/status/${MAINNET_LAUNCH_TWEET_ID}`;
@@ -748,7 +787,25 @@ export default function WaitlistPage() {
                       </span>
                     </div>
                     {status.xTasks.linked.done ? (
-                      <span className={s.taskDone}>✓</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <button
+                          className={s.taskBtn}
+                          onClick={onChangeX}
+                          disabled={xBusy === "relink"}
+                          title="Replace your linked X account without losing earned points"
+                        >
+                          {xBusy === "relink"
+                            ? "…"
+                            : relinkPending &&
+                                xLinkedCookie &&
+                                xCookieHandle &&
+                                (!status.xHandle ||
+                                  xCookieHandle.toLowerCase() !== status.xHandle.toLowerCase())
+                              ? `Confirm @${xCookieHandle}`
+                              : "Change X"}
+                        </button>
+                        <span className={s.taskDone}>✓</span>
+                      </div>
                     ) : (
                       <button
                         className={s.taskBtn}
@@ -1089,6 +1146,48 @@ export default function WaitlistPage() {
                         </button>
                       ) : (
                         <button className={s.taskBtn} onClick={() => openIntent("zeroBridgeIntegrationComment")}>Comment</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Like &amp; RT Antseed AI Inference Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.antseedIntegration?.done
+                          ? status.xTasks.antseedIntegration.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.antseedIntegration?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.antseedIntegration?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.antseedIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.antseedIntegration ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegration")} disabled={xBusy === "antseedIntegration"}>
+                          {xBusy === "antseedIntegration" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegration")}>Like &amp; RT</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Comment on Antseed AI Inference Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.antseedIntegrationComment?.done
+                          ? status.xTasks.antseedIntegrationComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.antseedIntegrationComment?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.antseedIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.antseedIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.antseedIntegrationComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegrationComment")} disabled={xBusy === "antseedIntegrationComment"}>
+                          {xBusy === "antseedIntegrationComment" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegrationComment")}>Comment</button>
                       )}
                   </li>
 

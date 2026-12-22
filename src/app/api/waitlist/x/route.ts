@@ -21,8 +21,8 @@ import { capForColumn } from "@/lib/waitlist/xCap";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Task = "link" | "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "argusIntegration" | "argusIntegrationComment" | "lucaModelIntegration" | "lucaModelIntegrationComment" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment";
-const TASKS: Task[] = ["link", "follow", "retweet", "comment", "launch", "llama", "argus", "argus2", "argusIntegration", "argusIntegrationComment", "lucaModelIntegration", "lucaModelIntegrationComment", "elysiumIntegration", "elysiumIntegrationComment", "elysiumLending", "elysiumLendingComment", "peachIntegration", "peachIntegrationComment", "synthraIntegration", "synthraIntegrationComment", "towerIntegration", "towerIntegrationComment", "zeroBridgeIntegration", "zeroBridgeIntegrationComment"];
+type Task = "link" | "relink" | "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "argusIntegration" | "argusIntegrationComment" | "lucaModelIntegration" | "lucaModelIntegrationComment" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment" | "antseedIntegration" | "antseedIntegrationComment";
+const TASKS: Task[] = ["link", "relink", "follow", "retweet", "comment", "launch", "llama", "argus", "argus2", "argusIntegration", "argusIntegrationComment", "lucaModelIntegration", "lucaModelIntegrationComment", "elysiumIntegration", "elysiumIntegrationComment", "elysiumLending", "elysiumLendingComment", "peachIntegration", "peachIntegrationComment", "synthraIntegration", "synthraIntegrationComment", "towerIntegration", "towerIntegrationComment", "zeroBridgeIntegration", "zeroBridgeIntegrationComment", "antseedIntegration", "antseedIntegrationComment"];
 
 /** The exact strings the client signs, rebuilt here from the posted address.
  * Not exported: a route module may only export HTTP handlers + route config, and
@@ -31,7 +31,9 @@ const TASKS: Task[] = ["link", "follow", "retweet", "comment", "launch", "llama"
 const xTaskMessage = (address: string, task: Task) =>
   task === "link"
     ? `Link my X account to the Kaleido waitlist wallet ${address}.`
-    : `Confirm my Kaleido waitlist X ${task} for wallet ${address}.`;
+    : task === "relink"
+      ? `Change my linked X account for Kaleido wallet ${address}.`
+      : `Confirm my Kaleido waitlist X ${task} for wallet ${address}.`;
 const xAppLinkMessage = (address: string) =>
   `Link my X account to the Kaleido wallet ${address}.`;
 
@@ -159,6 +161,76 @@ export async function POST(req: Request) {
     return Response.json({ ok: true });
   }
 
+  if (t === "relink") {
+    // Allow a wallet holder whose old X account was suspended (or who wants to
+    // switch) to replace their bound X account WITHOUT losing any earned points
+    // or resetting completed tasks. Enforces 1 X -> 1 wallet strictly.
+    const sess = xSession();
+    if (!sess.linked || !sess.id)
+      return Response.json({ error: "Sign in with your new X account first" }, { status: 409 });
+
+    // Refuse if the new X account is already linked to a DIFFERENT wallet.
+    const { data: xTakenInLinks } = await admin
+      .from("wallet_x_links")
+      .select("wallet")
+      .eq("x_user_id", sess.id)
+      .maybeSingle();
+    if (xTakenInLinks && xTakenInLinks.wallet !== wallet)
+      return Response.json({ error: "this X is already linked to another wallet" }, { status: 409 });
+
+    const { data: xTakenInWaitlist } = await admin
+      .from("waitlist")
+      .select("wallet")
+      .eq("x_user_id", sess.id)
+      .maybeSingle();
+    if (xTakenInWaitlist && xTakenInWaitlist.wallet !== wallet)
+      return Response.json({ error: "this X is already linked to another wallet" }, { status: 409 });
+
+    // Update (or insert) the wallet_x_links row without duplicating the wallet.
+    const { data: currentLink } = await admin
+      .from("wallet_x_links")
+      .select("wallet")
+      .eq("wallet", wallet)
+      .maybeSingle();
+
+    if (currentLink) {
+      const { error: updErr } = await admin
+        .from("wallet_x_links")
+        .update({
+          x_user_id: sess.id,
+          x_handle: sess.handle ?? sess.id,
+          linked_at: now,
+        })
+        .eq("wallet", wallet);
+      if (updErr) return Response.json({ error: "relink failed" }, { status: 500 });
+    } else {
+      const { error: insErr } = await admin.from("wallet_x_links").insert({
+        wallet,
+        x_user_id: sess.id,
+        x_handle: sess.handle ?? sess.id,
+        linked_at: now,
+      });
+      if (insErr && !String(insErr.message).toLowerCase().includes("duplicate"))
+        return Response.json({ error: "relink failed" }, { status: 500 });
+    }
+
+    // Preserve existing x_linked_at (no double +100 link bonus, no task resets).
+    if (row) {
+      const updatePayload: Record<string, string | null> = {
+        x_user_id: sess.id,
+        x_handle: sess.handle,
+      };
+      if (!row.x_linked_at) updatePayload.x_linked_at = now;
+      const { error: wlErr } = await admin
+        .from("waitlist")
+        .update(updatePayload)
+        .eq("wallet", wallet);
+      if (wlErr) return Response.json({ error: "relink failed" }, { status: 500 });
+    }
+
+    return Response.json({ ok: true, handle: sess.handle, relinked: true });
+  }
+
   // follow / retweet / comment: X must be linked first and the wallet must be
   // a waitlist member because these are waitlist point tasks.
   if (!row) return Response.json({ error: "not registered" }, { status: 404 });
@@ -186,7 +258,7 @@ export async function POST(req: Request) {
   if (!row.x_linked_at)
     return Response.json({ error: "link X first" }, { status: 409 });
 
-  const COL: Record<Exclude<Task, "link">, string> = {
+  const COL: Record<Exclude<Task, "link" | "relink">, string> = {
     follow: "x_followed_at",
     retweet: "x_retweeted_at",
     comment: "x_commented_at",
@@ -210,8 +282,10 @@ export async function POST(req: Request) {
     towerIntegrationComment: "x_tower_integration_comment_at",
     zeroBridgeIntegration: "x_zero_bridge_integration_at",
     zeroBridgeIntegrationComment: "x_zero_bridge_integration_comment_at",
+    antseedIntegration: "x_antseed_integration_at",
+    antseedIntegrationComment: "x_antseed_integration_comment_at",
   };
-  const col = COL[t as Exclude<Task, "link">];
+  const col = COL[t as Exclude<Task, "link" | "relink">];
   const existing = row[col as keyof typeof row];
   if (existing) return Response.json({ ok: true, already: true });
   // Batch 2 of the $ARGUS task is for wallets that missed batch 1 — the same

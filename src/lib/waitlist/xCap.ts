@@ -47,6 +47,8 @@ export const CAPPED_X_TASKS = {
   towerIntegrationComment: "x_tower_integration_comment_at",
   zeroBridgeIntegration: "x_zero_bridge_integration_at",
   zeroBridgeIntegrationComment: "x_zero_bridge_integration_comment_at",
+  antseedIntegration: "x_antseed_integration_at",
+  antseedIntegrationComment: "x_antseed_integration_comment_at",
 } as const;
 
 /** Per-task claim cap. `commented` keeps the original X_TASK_CAP; the $ARGUS
@@ -75,6 +77,8 @@ export const X_TASK_CAPS: Record<keyof typeof CAPPED_X_TASKS, number> = {
   towerIntegrationComment: 300,
   zeroBridgeIntegration: 300,
   zeroBridgeIntegrationComment: 300,
+  antseedIntegration: 300,
+  antseedIntegrationComment: 300,
 };
 
 /** The cap for a capped task column (undefined if the column is uncapped). */
@@ -117,6 +121,8 @@ const ALL_OPEN: Record<CappedTaskKey, boolean> = {
   towerIntegrationComment: false,
   zeroBridgeIntegration: false,
   zeroBridgeIntegrationComment: false,
+  antseedIntegration: false,
+  antseedIntegrationComment: false,
 };
 
 // A task closes once and stays closed (new claims are rejected, so its count
