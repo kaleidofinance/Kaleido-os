@@ -801,6 +801,32 @@ export const READS: Group = {
       prompt: "research these official protocol sources",
     },
     {
+      name: "getDefiLlama",
+      params: [],
+      optional: [
+        "mode",
+        "protocol",
+        "chain",
+        "symbol",
+        "stablecoinOnly",
+        "minTvlUsd",
+        "limit",
+      ],
+      prompt: "how does Uniswap's TVL split across chains?",
+    },
+    {
+      name: "scanDexMarket",
+      params: [],
+      optional: ["query", "tokenAddress", "chain", "limit"],
+      prompt: "which AERO pairs have the deepest liquidity right now?",
+    },
+    {
+      name: "checkTokenSecurity",
+      params: ["tokenAddress"],
+      optional: ["chainId"],
+      prompt: "is this token contract safe to trade?",
+    },
+    {
       name: "getLivePools",
       params: [],
       optional: ["targetChain"],
