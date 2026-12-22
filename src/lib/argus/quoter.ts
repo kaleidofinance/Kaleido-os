@@ -73,13 +73,19 @@ export function quoteArgusSwap(params: {
   const { zeroForOne } = swapDirection(side, launch.tokenIsToken0);
   const legTaxBps = side === "buy" ? launch.buyTaxBps : launch.sellTaxBps;
   const snipeBps = state.snipeBps;
-  const combinedTaxBps = Math.min(legTaxBps + snipeBps, COMBINED_RATE_CAP_BPS);
-  const totalCostBps = effectiveCostBps(legTaxBps, snipeBps);
+  const version = launch.portalVersion;
+  const isV6 = version === 9;
+  const isV5 = version === 8;
+  const baseFeeBps = launch.baseFeeBps ?? (isV6 ? 0 : POOL_FEE_BPS);
+  const ammFeeBps = isV6 || isV5 ? 0 : baseFeeBps;
+  const hookExtraBps = isV5 ? baseFeeBps : 0;
+  const combinedTaxBps = Math.min(legTaxBps + snipeBps + hookExtraBps, COMBINED_RATE_CAP_BPS);
+  const totalCostBps = effectiveCostBps(legTaxBps, snipeBps, baseFeeBps);
 
   // Raw floating amounts. Number precision (~2e-16 relative) is negligible for a quote.
   const sqrtP = Number(state.sqrtPriceX96) / 2 ** 96; // sqrt(raw c1/c0)
   const L = Number(state.liquidity);
-  const feeFrac = POOL_FEE_BPS / 10_000; // 0.01
+  const feeFrac = ammFeeBps / 10_000; // 0.01 for #6/#7, 0 for #8/#9
   const taxFrac = combinedTaxBps / 10_000;
   const amountIn = Number(amountInRaw);
 
@@ -135,7 +141,7 @@ export function quoteArgusSwap(params: {
     spotPrice,
     effectivePrice,
     priceImpactBps,
-    poolFeeBps: POOL_FEE_BPS,
+    poolFeeBps: ammFeeBps,
     taxBps: legTaxBps,
     snipeBps,
     totalCostBps,

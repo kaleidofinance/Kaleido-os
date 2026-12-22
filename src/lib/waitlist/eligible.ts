@@ -70,6 +70,10 @@ export const X_TASK_POINTS = {
   zeroBridgeIntegration: 300,
   /** Comment on The Zero Bridge Integration post; first 300 wallets. */
   zeroBridgeIntegrationComment: 300,
+  /** Like & RT the Antseed Integration post; first 300 wallets. */
+  antseedIntegration: 300,
+  /** Comment on the Antseed Integration post; first 300 wallets. */
+  antseedIntegrationComment: 300,
   bitget: 100,
 } as const;
 
@@ -108,6 +112,8 @@ export const X_TASK_COLUMNS: Record<XTaskPointKey, string> = {
   towerIntegrationComment: "x_tower_integration_comment_at",
   zeroBridgeIntegration: "x_zero_bridge_integration_at",
   zeroBridgeIntegrationComment: "x_zero_bridge_integration_comment_at",
+  antseedIntegration: "x_antseed_integration_at",
+  antseedIntegrationComment: "x_antseed_integration_comment_at",
   bitget: "x_bitget_at",
 };
 

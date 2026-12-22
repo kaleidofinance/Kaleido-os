@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kaleido V3 — Execution Architecture</title>
+<style>
+  @font-face{font-family:"KSerif";src:url("../src/app/fonts/lora-var.woff2") format("woff2");font-weight:100 900;font-display:block}
+  @font-face{font-family:"KSans";src:url("../src/app/fonts/GeistVF.woff") format("woff");font-weight:100 900;font-display:block}
+  :root{
+    --bg:#070d0b;
+    --surface:#0e1714;
+    --surface-hi:#13211c;
+    --border:rgba(244,238,229,0.12);
+    --accent:#35d18d;
+    --accent-soft:rgba(53,209,141,0.12);
+    --ink:#f4eee5;
+    --muted:#95a89f;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{
+    width:1600px;height:900px;overflow:hidden;
+    background:var(--bg);color:var(--ink);
+    font-family:"KSans",system-ui,sans-serif;
+  }
+  .sheet{
+    width:1600px;height:900px;
+    padding:48px 64px 40px;
+    display:flex;flex-direction:column;justify-content:space-between;
+    background:
+      radial-gradient(55% 45% at 50% 0%, rgba(53,209,141,0.12), transparent 65%),
+      linear-gradient(180deg, #070d0b 0%, #09120f 100%);
+  }
+  header{
+    display:flex;align-items:flex-end;justify-content:space-between;
+    border-bottom:1px solid var(--border);padding-bottom:20px;
+  }
+  .kicker{
+    font-size:12px;letter-spacing:0.14em;text-transform:uppercase;
+    color:var(--accent);font-weight:600;margin-bottom:8px;
+  }
+  h1{
+    font-family:"KSerif",Georgia,serif;font-size:38px;font-weight:600;
+    letter-spacing:-0.02em;line-height:1.08;
+  }
+  .meta{
+    text-align:right;color:var(--muted);font-size:14px;line-height:1.5;
+  }
+  .meta b{color:var(--ink);font-weight:500}
+  .diagram-wrap{
+    flex:1;display:flex;align-items:center;justify-content:center;
+    padding:12px 0;
+  }
+  svg{width:100%;height:100%;max-height:660px;overflow:visible}
+  footer{
+    display:flex;align-items:center;justify-content:space-between;
+    border-top:1px solid var(--border);padding-top:16px;
+    color:var(--muted);font-size:13px;
+  }
+  footer b{color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <header>
+      <div>
+        <div class="kicker">Kaleido Finance · Protocol Architecture</div>
+        <h1>Deterministic Execution Across Every Chain</h1>
+      </div>
+      <div class="meta">
+        <b>Non-Custodial · Client-Signed</b><br>
+        Arc · Base · Ethereum · Arbitrum · BSC · Polygon · Elysium · Zero
+      </div>
+    </header>
+
+    <div class="diagram-wrap">
+      <svg viewBox="0 0 1472 620" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#95a89f"/>
+          </marker>
+          <marker id="arrow-accent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#35d18d"/>
+          </marker>
+        </defs>
+
+        <!-- Layer labels -->
+        <text x="20" y="26" fill="#95a89f" font-size="11" letter-spacing="1.6" font-weight="600">01 · ENTRY SURFACES</text>
+        <text x="410" y="26" fill="#35d18d" font-size="11" letter-spacing="1.6" font-weight="600">02 · TRUST BOUNDARY &amp; ROUTING</text>
+        <text x="920" y="26" fill="#95a89f" font-size="11" letter-spacing="1.6" font-weight="600">03 · ON-CHAIN EXECUTION VENUES</text>
+
+        <!-- Column 1: Entry Surfaces -->
+        <g transform="translate(20,56)">
+          <rect width="290" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">Luca AI Agent</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">Natural-language intent parser</text>
+          <text x="24" y="92" fill="#95a89f" font-size="13">Reads live balances, quotes &amp;</text>
+          <text x="24" y="110" fill="#95a89f" font-size="13">launchpad token facts</text>
+        </g>
+
+        <g transform="translate(20,236)">
+          <rect width="290" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">Trade Terminal UI</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">Swap · Multi-Chain Bridge · Limit</text>
+          <text x="24" y="92" fill="#95a89f" font-size="13">Same-chain &amp; cross-chain</text>
+          <text x="24" y="110" fill="#95a89f" font-size="13">direct signing via EVM wallet</text>
+        </g>
+
+        <g transform="translate(20,416)">
+          <rect width="290" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">Liquidity &amp; Lending</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">Concentrated V3 LP positions</text>
+          <text x="24" y="92" fill="#95a89f" font-size="13">Fixed-rate P2P borrow/lend &amp;</text>
+          <text x="24" y="110" fill="#95a89f" font-size="13">portfolio analytics</text>
+        </g>
+
+        <!-- Column 2: Focal Node — Deterministic Planner & Auditor -->
+        <g transform="translate(410,126)">
+          <rect width="390" height="360" rx="18" fill="#13211c" stroke="#35d18d" stroke-width="1.8"/>
+          <rect x="24" y="24" width="166" height="24" rx="12" fill="rgba(53,209,141,0.14)"/>
+          <text x="36" y="40" fill="#35d18d" font-size="11" font-weight="600" letter-spacing="1.2">FAIL-CLOSED BOUNDARY</text>
+
+          <text x="24" y="84" fill="#f4eee5" font-size="23" font-weight="600">Planner &amp; Intent Auditor</text>
+          <text x="24" y="110" fill="#95a89f" font-size="13.5">Server-verified calldata · Zero model-built tx</text>
+
+          <line x1="24" y1="134" x2="366" y2="134" stroke="rgba(244,238,229,0.10)"/>
+
+          <text x="24" y="166" fill="#f4eee5" font-size="14" font-weight="600">1. Spender &amp; Target Pinning</text>
+          <text x="24" y="186" fill="#95a89f" font-size="12.5">Verifies Permit2, UniversalRouter, CCTP &amp; LI.FI spenders</text>
+
+          <text x="24" y="224" fill="#f4eee5" font-size="14" font-weight="600">2. Slippage &amp; Snipe Guards</text>
+          <text x="24" y="244" fill="#95a89f" font-size="12.5">Enforces min-out floor; blocks 3s launch snipe surcharge</text>
+
+          <text x="24" y="282" fill="#f4eee5" font-size="14" font-weight="600">3. Atomic Batching &amp; Signing</text>
+          <text x="24" y="302" fill="#95a89f" font-size="12.5">Approve → Permit2 → Execute; user signs every action</text>
+
+          <text x="24" y="338" fill="#35d18d" font-size="12" font-weight="600">Never holds private keys · Verifies on-chain state live</text>
+        </g>
+
+        <!-- Column 3: On-Chain Execution Venues -->
+        <g transform="translate(920,56)">
+          <rect width="530" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">Kaleido Native Diamond (Arc 5042)</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">Concentrated V3 pools · Fixed-rate P2P lending · Limit orders</text>
+          <text x="24" y="96" fill="#35d18d" font-size="12.5" font-weight="500">Direct facet execution · Real-time swap &amp; LP points ledger</text>
+        </g>
+
+        <g transform="translate(920,236)">
+          <rect width="530" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">Multi-Chain Bridge Router</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">Circle CCTP (Exact 1:1) · LI.FI (Instant) · Synthra · LayerZero OFT</text>
+          <text x="24" y="96" fill="#35d18d" font-size="12.5" font-weight="500">Auto-selects fastest/exact corridor · Cross-asset &amp; Zero support</text>
+        </g>
+
+        <g transform="translate(920,416)">
+          <rect width="530" height="140" rx="14" fill="#0e1714" stroke="rgba(244,238,229,0.14)" stroke-width="1.2"/>
+          <text x="24" y="42" fill="#f4eee5" font-size="18" font-weight="600">DEX Aggregators &amp; Launchpads</text>
+          <text x="24" y="68" fill="#95a89f" font-size="13">KyberSwap · Uniswap V4 UniversalRouter · Argus Portals #6–#9</text>
+          <text x="24" y="96" fill="#35d18d" font-size="12.5" font-weight="500">Dynamic-fee V6 hooks (0x800000) · QuoteRegistry USD pricing</text>
+        </g>
+
+        <!-- Connectors: Col 1 -> Col 2 -->
+        <path d="M 310 126 C 360 126, 360 220, 408 220" fill="none" stroke="#95a89f" stroke-width="1.5" marker-end="url(#arrow)"/>
+        <path d="M 310 306 L 408 306" fill="none" stroke="#35d18d" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+        <path d="M 310 486 C 360 486, 360 392, 408 392" fill="none" stroke="#95a89f" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+        <!-- Connectors: Col 2 -> Col 3 -->
+        <path d="M 800 220 C 860 220, 860 126, 918 126" fill="none" stroke="#35d18d" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+        <path d="M 800 306 L 918 306" fill="none" stroke="#35d18d" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+        <path d="M 800 392 C 860 392, 860 486, 918 486" fill="none" stroke="#35d18d" stroke-width="1.8" marker-end="url(#arrow-accent)"/>
+      </svg>
+    </div>
+
+    <footer>
+      <span>Kaleido V3 Architecture · Branded editorial schematic</span>
+      <b>app.kaleidofi.xyz</b>
+    </footer>
+  </div>
+</body>
+</html>

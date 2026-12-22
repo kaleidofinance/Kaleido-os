@@ -1141,6 +1141,96 @@ export const TOOL_CATALOG: ToolSpec[] = [
     },
   },
   {
+    name: "getDefiLlama",
+    kind: "read",
+    description:
+      "Query live cross-DeFi analytics from DefiLlama (read-only, informational). Use mode='chains' for chain TVL rankings, mode='protocol' with a slug (e.g. 'uniswap', 'aave', 'morpho') for protocol TVL by chain, or mode='yields' with optional chain/symbol/stablecoinOnly/minTvlUsd filters for external yield pools. Cite DefiLlama and observation time; never treat external TVL/APY as guaranteed or execute without Kaleido's own quotes.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        mode: {
+          type: "string",
+          enum: ["chains", "protocol", "yields"],
+          description: "Dataset to query: 'chains' (default), 'protocol', or 'yields'.",
+        },
+        protocol: {
+          type: "string",
+          description: "DefiLlama protocol slug for mode='protocol' (e.g. 'aave', 'uniswap').",
+        },
+        chain: {
+          type: "string",
+          description: "Optional chain name filter (e.g. 'Base', 'Arbitrum', 'BSC', 'Ethereum').",
+        },
+        symbol: {
+          type: "string",
+          description: "Optional asset symbol substring filter for mode='yields' (e.g. 'USDC').",
+        },
+        stablecoinOnly: {
+          type: "boolean",
+          description: "If true, return only stablecoin pools in mode='yields'.",
+        },
+        minTvlUsd: {
+          type: "number",
+          description: "Minimum pool TVL in USD for mode='yields' (default 100000).",
+        },
+        limit: {
+          type: "number",
+          description: "Maximum rows to return (default 8-12).",
+        },
+      },
+    },
+  },
+  {
+    name: "scanDexMarket",
+    kind: "read",
+    description:
+      "Search live external DEX pairs via DEX Screener (read-only, informational) by token symbol/name or 0x tokenAddress. Returns top pairs sorted by liquidity with price, liquidityUsd, volume24hUsd, 24h price change, and FDV across chains. Always pair with checkTokenSecurity before discussing unfamiliar tokens, and use getSwapRoute/swap for Kaleido execution.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        query: {
+          type: "string",
+          description: "Token symbol, name, or pair query (e.g. 'AERO', 'PENDLE', 'WETH USDC').",
+        },
+        tokenAddress: {
+          type: "string",
+          description: "Optional 0x ERC-20 token address for exact lookup.",
+        },
+        chain: {
+          type: "string",
+          description: "Optional DEX Screener chain filter (e.g. 'base', 'bsc', 'ethereum', 'arbitrum').",
+        },
+        limit: {
+          type: "number",
+          description: "Maximum pairs to return (1-10, default 6).",
+        },
+      },
+    },
+  },
+  {
+    name: "checkTokenSecurity",
+    kind: "read",
+    description:
+      "Check EVM ERC-20 token security flags via GoPlus (honeypot detection, buy/sell taxes, mintable, proxy, blacklist, hidden owner, open-source status). Always call this when a user asks about an unfamiliar token address or wants a safety check before swapping.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tokenAddress: {
+          type: "string",
+          description: "Full 0x ERC-20 contract address to inspect.",
+        },
+        chainId: {
+          type: "number",
+          description: "Optional numeric EVM chain ID (defaults to active chain).",
+        },
+      },
+      required: ["tokenAddress"],
+    },
+  },
+  {
     name: "getSwapRoute",
     kind: "read",
     /*

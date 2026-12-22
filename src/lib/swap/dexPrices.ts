@@ -20,10 +20,13 @@ const ARGUS_DOLLAR_QUOTES = new Set([
  */
 async function argusPrice(address: string): Promise<number | null> {
   const launch = await readArgusLaunch(address).catch(() => null);
-  if (!launch || !ARGUS_DOLLAR_QUOTES.has(launch.quoteAsset.toLowerCase())) return null;
+  if (!launch) return null;
   const state = await readArgusPoolState(launch).catch(() => null);
   const p = state?.pricePerTokenInQuote;
-  return typeof p === "number" && Number.isFinite(p) && p > 0 ? p : null;
+  if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return null;
+  if (ARGUS_DOLLAR_QUOTES.has(launch.quoteAsset.toLowerCase())) return p;
+  const qUsd = state?.quotePriceUsd;
+  return typeof qUsd === "number" && Number.isFinite(qUsd) && qUsd > 0 ? p * qUsd : null;
 }
 
 /**

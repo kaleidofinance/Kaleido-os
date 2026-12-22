@@ -215,6 +215,16 @@ async function standing(wallet: string): Promise<WaitlistStatus | null> {
       now,
       closedX.zeroBridgeIntegrationComment,
     ),
+    antseedIntegration: xTaskState(
+      row.x_antseed_integration_at as string | null,
+      now,
+      closedX.antseedIntegration,
+    ),
+    antseedIntegrationComment: xTaskState(
+      row.x_antseed_integration_comment_at as string | null,
+      now,
+      closedX.antseedIntegrationComment,
+    ),
     argusIntegrationComment: xTaskState(
       row.x_argus_integration_comment_at as string | null,
       now,

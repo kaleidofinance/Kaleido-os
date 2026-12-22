@@ -1,3 +1,23 @@
+@keyframes overlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -7,6 +27,7 @@
   justify-content: center;
   z-index: 100;
   padding: 20px;
+  animation: overlayIn 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 .modal {
@@ -20,6 +41,14 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: modalIn 190ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .modal {
+    animation: none;
+  }
 }
 
 .mh {

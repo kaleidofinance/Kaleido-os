@@ -83,14 +83,19 @@ export function swapDirection(
 }
 
 /**
- * Total cost on the quote leg for one trade, in bps: the AMM pool fee plus the
- * hook's combined (leg tax + snipe) which is itself capped at 99%. Read
- * `legTaxBps` and `snipeBps` from the launch's own hook; do not add displayed
- * percentages and call it execution — simulate for the real number.
+ * Total cost on the quote leg for one trade, in bps: the AMM pool fee (or #8
+ * base fee) plus the hook's combined (leg tax + snipe) which is itself capped at
+ * 99%. Portal #9 has no LP pool fee and no base fee, so pass `poolFeeBps = 0`.
+ * Read `legTaxBps` and `snipeBps` from the launch's own hook; do not add
+ * displayed percentages and call it execution — simulate for the real number.
  */
-export function effectiveCostBps(legTaxBps: number, snipeBps: number): number {
+export function effectiveCostBps(
+  legTaxBps: number,
+  snipeBps: number,
+  poolFeeBps: number = POOL_FEE_BPS,
+): number {
   const combined = Math.min(legTaxBps + snipeBps, COMBINED_RATE_CAP_BPS);
-  return POOL_FEE_BPS + combined;
+  return poolFeeBps + combined;
 }
 
 /** The 3-second opening surcharge makes trades ruinous at t≈0. A UI must guard

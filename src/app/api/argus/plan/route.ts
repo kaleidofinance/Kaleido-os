@@ -7,7 +7,7 @@ import {
   ARC_USDC_DECIMALS,
   argusEnabled,
 } from "@/lib/argus/addresses";
-import { readArgusLaunch, readArgusPoolState } from "@/lib/argus/launch";
+import { readArgusLaunch, readArgusPoolState, type ArgusLaunch } from "@/lib/argus/launch";
 import { quoteArgusSwap } from "@/lib/argus/quoter";
 import { buildArgusSwapTx } from "@/lib/argus/swap";
 
@@ -23,12 +23,11 @@ export const dynamic = "force-dynamic";
  * the injected `argusPlan` dep and assembles the signable steps.
  *
  * Both sides take the fee INSIDE the one swap transaction, aggregator-style — never
- * as a step of its own. BUY (USDC → launch token): a PERMIT2_TRANSFER_FROM command
- * pulls the fee from the USDC input ahead of the V4_SWAP. SELL (launch token →
- * USDC): the USDC only exists after the swap, so TAKE_PORTION takes it from the
- * output. The older Arc router supports both (probed 2026-09-24).
- * USDC must be one side, or we return `{argus:false}` and the caller routes normally.
- * Inert unless ARGUS_ENABLED.
+ * as a step of its own. BUY (quote → launch token): a PERMIT2_TRANSFER_FROM command
+ * pulls the fee from the quote input ahead of the V4_SWAP. SELL (launch token →
+ * quote): the quote only exists after the swap, so TAKE_PORTION takes it from the
+ * output. Supports any launch quote asset (USDC, EURC, cirBTC, XAUM, ARGUS, or
+ * Portal #9 basket tokens directly). Inert unless ARGUS_ENABLED.
  */
 
 /** Kaleido's fee on an Argus trade, in bps (0.2%). */
@@ -49,15 +48,17 @@ export async function POST(req: Request) {
     return Response.json({ error: "tokenIn, tokenOut, amountInRaw required" }, { status: 400 });
   }
 
-  // USDC must be exactly one side: USDC-in is a buy, USDC-out is a sell.
-  const usdc = ARC_USDC.toLowerCase();
-  const inIsUsdc = getAddress(tokenIn).toLowerCase() === usdc;
-  const outIsUsdc = getAddress(tokenOut).toLowerCase() === usdc;
-  if (inIsUsdc === outIsUsdc) {
-    return Response.json({ argus: false, reason: "one side must be Arc USDC" });
+  let inAddr: string;
+  let outAddr: string;
+  try {
+    inAddr = getAddress(tokenIn);
+    outAddr = getAddress(tokenOut);
+  } catch {
+    return Response.json({ error: "invalid token address" }, { status: 400 });
   }
-  const side: "buy" | "sell" = inIsUsdc ? "buy" : "sell";
-  const launchTokenAddr = inIsUsdc ? tokenOut : tokenIn;
+  if (inAddr.toLowerCase() === outAddr.toLowerCase()) {
+    return Response.json({ argus: false, reason: "identical tokens" });
+  }
 
   let amountIn: bigint;
   try {
@@ -67,39 +68,73 @@ export async function POST(req: Request) {
   }
   if (amountIn <= 0n) return Response.json({ error: "amountInRaw must be positive" }, { status: 400 });
 
-  const launch = await readArgusLaunch(launchTokenAddr);
+  // Identify whether this pair is a buy (quote -> launch) or sell (launch -> quote).
+  // Try tokenOut as the launch token first (buy), then tokenIn (sell).
+  let launch: ArgusLaunch | null = await readArgusLaunch(outAddr);
+  let side: "buy" | "sell" = "buy";
+  let counterToken = inAddr;
+  if (!launch) {
+    launch = await readArgusLaunch(inAddr);
+    side = "sell";
+    counterToken = outAddr;
+  }
   if (!launch) return Response.json({ argus: false, reason: "not an Argus launch" });
+
+  const usdc = ARC_USDC.toLowerCase();
+  if (counterToken.toLowerCase() !== launch.quoteAsset.toLowerCase()) {
+    if (launch.isBasketQuote && counterToken.toLowerCase() === usdc) {
+      return Response.json({
+        argus: true,
+        blocked: true,
+        reason:
+          "This Portal #9 launch uses a basket quote — trade directly with the basket token (ArgusV6Zap routing is not yet enabled).",
+      });
+    }
+    return Response.json({ argus: false, reason: "counter-asset does not match launch quote" });
+  }
+
   const state = await readArgusPoolState(launch);
   if (!state) return Response.json({ argus: false, reason: "pool state unavailable" });
 
   const provider = providerForChain(ARGUS_CHAIN_ID);
   if (!provider) return Response.json({ error: "no provider" }, { status: 503 });
+
   let tokenDecimals = 18;
   let tokenSymbol = launch.token.slice(0, 6) + "…";
+  let quoteDecimals = ARC_USDC_DECIMALS;
+  let quoteSymbol = "USDC";
+
+  const isUsdcQuote = launch.quoteAsset.toLowerCase() === usdc;
   try {
     const erc = new Contract(launch.token, ERC20, provider);
-    tokenDecimals = Number(await erc.decimals());
-    tokenSymbol = String(await erc.symbol());
+    const reads: Promise<unknown>[] = [erc.decimals(), erc.symbol()];
+    if (!isUsdcQuote) {
+      const qErc = new Contract(launch.quoteAsset, ERC20, provider);
+      reads.push(qErc.decimals(), qErc.symbol());
+    }
+    const res = await Promise.all(reads);
+    tokenDecimals = Number(res[0]);
+    tokenSymbol = String(res[1]);
+    if (!isUsdcQuote) {
+      quoteDecimals = Number(res[2]);
+      quoteSymbol = String(res[3]);
+    }
   } catch {
     /* keep the fallbacks — the swap still works, the row is just less pretty */
   }
   const tokenInfo = { address: launch.token, symbol: tokenSymbol, decimals: tokenDecimals };
+  const quoteInfo = { address: launch.quoteAsset, symbol: quoteSymbol, decimals: quoteDecimals };
   const feeReceiver = swapFeeReceiver() ?? null;
   const feeBps = feeReceiver ? KALEIDO_FEE_BPS : 0;
   const slip = BigInt(Math.max(1, Math.min(slippageBps ?? 200, 5000)));
 
-  /* Guards shared by both sides. `quote` is re-run per side below with the right
-     amount, but the block cases (snipe window, single-range exhaustion) read the
-     same way and are handled once at the call sites. */
-
   if (side === "buy") {
-    // Fee taken from the USDC input in the same tx (PERMIT2_TRANSFER_FROM); swap the rest.
     const feeAmount = (amountIn * BigInt(feeBps)) / 10_000n;
     const swapAmount = amountIn - feeAmount;
     if (swapAmount <= 0n) return Response.json({ error: "amount too small after fee" }, { status: 400 });
 
     const quote = quoteArgusSwap({
-      launch, state, side: "buy", amountInRaw: swapAmount, tokenDecimals, quoteDecimals: ARC_USDC_DECIMALS,
+      launch, state, side: "buy", amountInRaw: swapAmount, tokenDecimals, quoteDecimals,
     });
     if (!quote || !(quote.amountOut > 0)) return Response.json({ argus: false, reason: "no quote (illiquid or read error)" });
     if (quote.snipeBlocked) return Response.json({ argus: true, blocked: true, reason: `opening surcharge active (${state.snipeBps}bps) — trading is blocked for the first seconds of the launch` });
@@ -120,7 +155,6 @@ export async function POST(req: Request) {
       tokenOut: tokenInfo,
       fee: { receiver: feeReceiver, amountRaw: feeAmount.toString(), bps: feeBps, inSwap: true },
       swapAmountRaw: swapAmount.toString(),
-      // What Permit2 must let the router pull: the swap plus the in-tx fee.
       totalInRaw: amountIn.toString(),
       to: swap.to, data: swap.data, value: swap.value.toString(), hook: launch.hook,
       amountOut: quote.amountOut,
@@ -129,20 +163,15 @@ export async function POST(req: Request) {
     });
   }
 
-  // SELL: input is the launch token, output is USDC. The whole token amount is
-  // swapped; the fee is taken in-swap from the USDC output (TAKE_PORTION), so no
-  // pre-swap transfer and no reduction of the input.
+  // SELL: input is the launch token, output is the launch quote asset.
   const quote = quoteArgusSwap({
-    launch, state, side: "sell", amountInRaw: amountIn, tokenDecimals, quoteDecimals: ARC_USDC_DECIMALS,
+    launch, state, side: "sell", amountInRaw: amountIn, tokenDecimals, quoteDecimals,
   });
   if (!quote || !(quote.amountOut > 0)) return Response.json({ argus: false, reason: "no quote (illiquid or read error)" });
   if (quote.snipeBlocked) return Response.json({ argus: true, blocked: true, reason: `opening surcharge active (${state.snipeBps}bps) — trading is blocked for the first seconds of the launch` });
   if (quote.exhaustsRange) return Response.json({ argus: true, blocked: true, reason: "trade too large for this pool's single-range liquidity — try a smaller size" });
 
-  // quote.amountOut is the USDC the pool returns (after the hook's sell tax + pool
-  // fee). totalMinOut protects the whole swap; our fee is a cut of the output that
-  // TAKE_PORTION routes to the receiver, and the user's floor is the rest.
-  const totalOutRaw = BigInt(Math.floor(quote.amountOut * 10 ** ARC_USDC_DECIMALS));
+  const totalOutRaw = BigInt(Math.floor(quote.amountOut * 10 ** quoteDecimals));
   const totalMinOut = (totalOutRaw * (10_000n - slip)) / 10_000n;
   if (totalMinOut <= 0n) return Response.json({ error: "min-out is zero" }, { status: 400 });
 
@@ -152,16 +181,15 @@ export async function POST(req: Request) {
   });
   if (!swap) return Response.json({ error: "swap build failed" }, { status: 500 });
 
-  const feeAmountUsdc = (totalOutRaw * BigInt(feeBps)) / 10_000n;
+  const feeAmountQuote = (totalOutRaw * BigInt(feeBps)) / 10_000n;
   const userMinOut = (totalMinOut * BigInt(10_000 - feeBps)) / 10_000n;
   const userAmountOut = (quote.amountOut * (10_000 - feeBps)) / 10_000;
 
   return Response.json({
     argus: true, blocked: false, side: "sell",
     tokenIn: tokenInfo,
-    tokenOut: { address: ARC_USDC, symbol: "USDC", decimals: ARC_USDC_DECIMALS },
-    fee: { receiver: feeReceiver, amountRaw: feeAmountUsdc.toString(), bps: feeBps },
-    // The launch-token amount to approve + swap (unreduced — fee is on the output).
+    tokenOut: quoteInfo,
+    fee: { receiver: feeReceiver, amountRaw: feeAmountQuote.toString(), bps: feeBps },
     swapAmountRaw: amountIn.toString(),
     to: swap.to, data: swap.data, value: swap.value.toString(), hook: launch.hook,
     amountOut: userAmountOut,
