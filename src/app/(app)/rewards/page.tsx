@@ -858,252 +858,43 @@ export default function WaitlistPage() {
 
                   <li className={s.task}>
                     <div className={s.taskText}>
-                      <span className={s.taskTitle}>
-                        Like &amp; repost the Mainnet Launch post
-                      </span>
+                      <span className={s.taskTitle}>Like &amp; RT Antseed AI Inference Integration</span>
                       <span className={s.taskMeta}>
-                        {status.xTasks.launch.done
-                          ? status.xTasks.launch.counted
-                            ? "Done"
-                            : "Done · counts within 5h"
-                          : status.xTasks.launch.closed
-                            ? "Closed"
-                            : !status.xTasks.linked.done
-                              ? "Link X first"
-                              : "+100 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.launch.done ? (
-                      <span className={s.taskDone}>✓</span>
-                    ) : status.xTasks.launch.closed ? (
-                      <span className={s.taskLock}>🔒</span>
-                    ) : !status.xTasks.linked.done ? (
-                      <span className={s.taskLock}>🔒</span>
-                    ) : opened.launch ? (
-                      <button
-                        className={s.taskBtn}
-                        onClick={() => postXTask("launch")}
-                        disabled={xBusy === "launch"}
-                      >
-                        {xBusy === "launch" ? "…" : "Claim"}
-                      </button>
-                    ) : (
-                      <button
-                        className={s.taskBtn}
-                        onClick={() => openIntent("launch")}
-                      >
-                        Open post
-                      </button>
-                    )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Elysium Mainnet Live</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.elysiumIntegration?.done
-                          ? status.xTasks.elysiumIntegration.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.elysiumIntegration?.closed ? "Closed · all 300 spots claimed"
+                        {status.xTasks.antseedIntegration?.done
+                          ? status.xTasks.antseedIntegration.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.antseedIntegration?.closed ? "Closed · all 300 spots claimed"
                           : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
                       </span>
                     </div>
-                    {status.xTasks.elysiumIntegration?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.elysiumIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.elysiumIntegration ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("elysiumIntegration")} disabled={xBusy === "elysiumIntegration"}>
-                          {xBusy === "elysiumIntegration" ? "…" : "Claim"}
+                    {status.xTasks.antseedIntegration?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.antseedIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.antseedIntegration ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegration")} disabled={xBusy === "antseedIntegration"}>
+                          {xBusy === "antseedIntegration" ? "…" : "Claim"}
                         </button>
                       ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("elysiumIntegration")}>Like &amp; RT</button>
+                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegration")}>Like &amp; RT</button>
                       )}
                   </li>
 
                   <li className={s.task}>
                     <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Elysium Mainnet Live</span>
+                      <span className={s.taskTitle}>Comment on Antseed AI Inference Integration</span>
                       <span className={s.taskMeta}>
-                        {status.xTasks.elysiumIntegrationComment?.done
-                          ? status.xTasks.elysiumIntegrationComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.elysiumIntegrationComment?.closed ? "Closed · all 300 spots claimed"
+                        {status.xTasks.antseedIntegrationComment?.done
+                          ? status.xTasks.antseedIntegrationComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.antseedIntegrationComment?.closed ? "Closed · all 300 spots claimed"
                           : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
                       </span>
                     </div>
-                    {status.xTasks.elysiumIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.elysiumIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.elysiumIntegrationComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("elysiumIntegrationComment")} disabled={xBusy === "elysiumIntegrationComment"}>
-                          {xBusy === "elysiumIntegrationComment" ? "…" : "Claim"}
+                    {status.xTasks.antseedIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.antseedIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.antseedIntegrationComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegrationComment")} disabled={xBusy === "antseedIntegrationComment"}>
+                          {xBusy === "antseedIntegrationComment" ? "…" : "Claim"}
                         </button>
                       ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("elysiumIntegrationComment")}>Comment</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Elysium Lending Live</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.elysiumLending?.done
-                          ? status.xTasks.elysiumLending.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.elysiumLending?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.elysiumLending?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.elysiumLending?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.elysiumLending ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("elysiumLending")} disabled={xBusy === "elysiumLending"}>
-                          {xBusy === "elysiumLending" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("elysiumLending")}>Like &amp; RT</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Elysium Lending Live</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.elysiumLendingComment?.done
-                          ? status.xTasks.elysiumLendingComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.elysiumLendingComment?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.elysiumLendingComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.elysiumLendingComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.elysiumLendingComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("elysiumLendingComment")} disabled={xBusy === "elysiumLendingComment"}>
-                          {xBusy === "elysiumLendingComment" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("elysiumLendingComment")}>Comment</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Peach Launchpad Integration</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.peachIntegration?.done
-                          ? status.xTasks.peachIntegration.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.peachIntegration?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.peachIntegration?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.peachIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.peachIntegration ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("peachIntegration")} disabled={xBusy === "peachIntegration"}>
-                          {xBusy === "peachIntegration" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("peachIntegration")}>Like &amp; RT</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Peach Launchpad Integration</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.peachIntegrationComment?.done
-                          ? status.xTasks.peachIntegrationComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.peachIntegrationComment?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.peachIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.peachIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.peachIntegrationComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("peachIntegrationComment")} disabled={xBusy === "peachIntegrationComment"}>
-                          {xBusy === "peachIntegrationComment" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("peachIntegrationComment")}>Comment</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Synthra SynRoute + LaunchPad Integration</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.synthraIntegration?.done
-                          ? status.xTasks.synthraIntegration.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.synthraIntegration?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.synthraIntegration?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.synthraIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.synthraIntegration ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("synthraIntegration")} disabled={xBusy === "synthraIntegration"}>
-                          {xBusy === "synthraIntegration" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("synthraIntegration")}>Like &amp; RT</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Synthra SynRoute + LaunchPad Integration</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.synthraIntegrationComment?.done
-                          ? status.xTasks.synthraIntegrationComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.synthraIntegrationComment?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.synthraIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.synthraIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.synthraIntegrationComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("synthraIntegrationComment")} disabled={xBusy === "synthraIntegrationComment"}>
-                          {xBusy === "synthraIntegrationComment" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("synthraIntegrationComment")}>Comment</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Tower Exchange Integration Announcement</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.towerIntegration?.done
-                          ? status.xTasks.towerIntegration.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.towerIntegration?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.towerIntegration?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.towerIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.towerIntegration ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("towerIntegration")} disabled={xBusy === "towerIntegration"}>
-                          {xBusy === "towerIntegration" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("towerIntegration")}>Like &amp; RT</button>
-                      )}
-                  </li>
-
-                  <li className={s.task}>
-                    <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Tower Exchange Integration Announcement</span>
-                      <span className={s.taskMeta}>
-                        {status.xTasks.towerIntegrationComment?.done
-                          ? status.xTasks.towerIntegrationComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.towerIntegrationComment?.closed ? "Closed · all 300 spots claimed"
-                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
-                      </span>
-                    </div>
-                    {status.xTasks.towerIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.towerIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.towerIntegrationComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("towerIntegrationComment")} disabled={xBusy === "towerIntegrationComment"}>
-                          {xBusy === "towerIntegrationComment" ? "…" : "Claim"}
-                        </button>
-                      ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("towerIntegrationComment")}>Comment</button>
+                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegrationComment")}>Comment</button>
                       )}
                   </li>
 
@@ -1151,43 +942,169 @@ export default function WaitlistPage() {
 
                   <li className={s.task}>
                     <div className={s.taskText}>
-                      <span className={s.taskTitle}>Like &amp; RT Antseed AI Inference Integration</span>
+                      <span className={s.taskTitle}>Like &amp; RT Tower Exchange Integration Announcement</span>
                       <span className={s.taskMeta}>
-                        {status.xTasks.antseedIntegration?.done
-                          ? status.xTasks.antseedIntegration.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.antseedIntegration?.closed ? "Closed · all 300 spots claimed"
+                        {status.xTasks.towerIntegration?.done
+                          ? status.xTasks.towerIntegration.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.towerIntegration?.closed ? "Closed · all 300 spots claimed"
                           : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
                       </span>
                     </div>
-                    {status.xTasks.antseedIntegration?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.antseedIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.antseedIntegration ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegration")} disabled={xBusy === "antseedIntegration"}>
-                          {xBusy === "antseedIntegration" ? "…" : "Claim"}
+                    {status.xTasks.towerIntegration?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.towerIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.towerIntegration ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("towerIntegration")} disabled={xBusy === "towerIntegration"}>
+                          {xBusy === "towerIntegration" ? "…" : "Claim"}
                         </button>
                       ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegration")}>Like &amp; RT</button>
+                        <button className={s.taskBtn} onClick={() => openIntent("towerIntegration")}>Like &amp; RT</button>
                       )}
                   </li>
 
                   <li className={s.task}>
                     <div className={s.taskText}>
-                      <span className={s.taskTitle}>Comment on Antseed AI Inference Integration</span>
+                      <span className={s.taskTitle}>Comment on Tower Exchange Integration Announcement</span>
                       <span className={s.taskMeta}>
-                        {status.xTasks.antseedIntegrationComment?.done
-                          ? status.xTasks.antseedIntegrationComment.counted ? "Done" : "Done · counts within 5h"
-                          : status.xTasks.antseedIntegrationComment?.closed ? "Closed · all 300 spots claimed"
+                        {status.xTasks.towerIntegrationComment?.done
+                          ? status.xTasks.towerIntegrationComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.towerIntegrationComment?.closed ? "Closed · all 300 spots claimed"
                           : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
                       </span>
                     </div>
-                    {status.xTasks.antseedIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
-                      : status.xTasks.antseedIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
-                      : opened.antseedIntegrationComment ? (
-                        <button className={s.taskBtn} onClick={() => postXTask("antseedIntegrationComment")} disabled={xBusy === "antseedIntegrationComment"}>
-                          {xBusy === "antseedIntegrationComment" ? "…" : "Claim"}
+                    {status.xTasks.towerIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.towerIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.towerIntegrationComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("towerIntegrationComment")} disabled={xBusy === "towerIntegrationComment"}>
+                          {xBusy === "towerIntegrationComment" ? "…" : "Claim"}
                         </button>
                       ) : (
-                        <button className={s.taskBtn} onClick={() => openIntent("antseedIntegrationComment")}>Comment</button>
+                        <button className={s.taskBtn} onClick={() => openIntent("towerIntegrationComment")}>Comment</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Like &amp; RT Synthra SynRoute + LaunchPad Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.synthraIntegration?.done
+                          ? status.xTasks.synthraIntegration.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.synthraIntegration?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.synthraIntegration?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.synthraIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.synthraIntegration ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("synthraIntegration")} disabled={xBusy === "synthraIntegration"}>
+                          {xBusy === "synthraIntegration" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("synthraIntegration")}>Like &amp; RT</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Comment on Synthra SynRoute + LaunchPad Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.synthraIntegrationComment?.done
+                          ? status.xTasks.synthraIntegrationComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.synthraIntegrationComment?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.synthraIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.synthraIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.synthraIntegrationComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("synthraIntegrationComment")} disabled={xBusy === "synthraIntegrationComment"}>
+                          {xBusy === "synthraIntegrationComment" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("synthraIntegrationComment")}>Comment</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Like &amp; RT Peach Launchpad Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.peachIntegration?.done
+                          ? status.xTasks.peachIntegration.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.peachIntegration?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.peachIntegration?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.peachIntegration?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.peachIntegration ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("peachIntegration")} disabled={xBusy === "peachIntegration"}>
+                          {xBusy === "peachIntegration" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("peachIntegration")}>Like &amp; RT</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Comment on Peach Launchpad Integration</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.peachIntegrationComment?.done
+                          ? status.xTasks.peachIntegrationComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.peachIntegrationComment?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.peachIntegrationComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.peachIntegrationComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.peachIntegrationComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("peachIntegrationComment")} disabled={xBusy === "peachIntegrationComment"}>
+                          {xBusy === "peachIntegrationComment" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("peachIntegrationComment")}>Comment</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Like &amp; RT Elysium Lending Live</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.elysiumLending?.done
+                          ? status.xTasks.elysiumLending.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.elysiumLending?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.elysiumLending?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.elysiumLending?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.elysiumLending ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("elysiumLending")} disabled={xBusy === "elysiumLending"}>
+                          {xBusy === "elysiumLending" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("elysiumLending")}>Like &amp; RT</button>
+                      )}
+                  </li>
+
+                  <li className={s.task}>
+                    <div className={s.taskText}>
+                      <span className={s.taskTitle}>Comment on Elysium Lending Live</span>
+                      <span className={s.taskMeta}>
+                        {status.xTasks.elysiumLendingComment?.done
+                          ? status.xTasks.elysiumLendingComment.counted ? "Done" : "Done · counts within 5h"
+                          : status.xTasks.elysiumLendingComment?.closed ? "Closed · all 300 spots claimed"
+                          : !status.xTasks.linked.done ? "Link X first" : "First 300 wallets · +300 $kPoint"}
+                      </span>
+                    </div>
+                    {status.xTasks.elysiumLendingComment?.done ? <span className={s.taskDone}>✓</span>
+                      : status.xTasks.elysiumLendingComment?.closed || !status.xTasks.linked.done ? <span className={s.taskLock}>🔒</span>
+                      : opened.elysiumLendingComment ? (
+                        <button className={s.taskBtn} onClick={() => postXTask("elysiumLendingComment")} disabled={xBusy === "elysiumLendingComment"}>
+                          {xBusy === "elysiumLendingComment" ? "…" : "Claim"}
+                        </button>
+                      ) : (
+                        <button className={s.taskBtn} onClick={() => openIntent("elysiumLendingComment")}>Comment</button>
                       )}
                   </li>
 
