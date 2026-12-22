@@ -92,6 +92,11 @@ import {
   evidenceUnsupported,
 } from "./evidence";
 import { researchSources } from "./researchSources";
+import {
+  checkTokenSecurityData,
+  getDefiLlamaData,
+  scanDexMarketData,
+} from "./defiSkills";
 import { buildAnalysisResult } from "./analysisResult";
 import {
   externalPoolRegistryStatus,
@@ -2963,6 +2968,9 @@ const HANDLERS: Record<
   getPrice,
   getIntegrations,
   researchSources: researchSourcesRead,
+  getDefiLlama: (args) => getDefiLlamaData(args),
+  scanDexMarket: (args) => scanDexMarketData(args),
+  checkTokenSecurity: (args, chainId) => checkTokenSecurityData(args, chainId),
   getChains,
   getBridgeRoute,
   getSwapRoute: (args, chainId, _networkMode, address) =>
@@ -3008,6 +3016,9 @@ const EVIDENCE_READS = new Set([
   "getIntegrations",
   "getAnalytics",
   "researchSources",
+  "getDefiLlama",
+  "scanDexMarket",
+  "checkTokenSecurity",
 ]);
 
 function chainIdFromArgument(value: unknown): number | undefined {
@@ -3035,7 +3046,9 @@ function evidenceChainIds(
     name === "getPoints" ||
     name === "getPrice" ||
     name === "getChains" ||
-    name === "researchSources"
+    name === "researchSources" ||
+    name === "getDefiLlama" ||
+    name === "scanDexMarket"
   ) {
     return [];
   }
