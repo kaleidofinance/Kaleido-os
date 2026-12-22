@@ -10,25 +10,50 @@
  * directly from these results without Kaleido's deterministic builder, auditor, and user signature.
  */
 
-const FETCH_TIMEOUT_MS = 8_000;
+const FETCH_TIMEOUT_MS = 12_000;
+const FETCH_RETRIES = 1;
+const CACHE_TTL_MS = 60_000;
+const YIELDS_CACHE_TTL_MS = 120_000;
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 type JsonRecord = Record<string, unknown>;
 
-async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: {
-      Accept: "application/json",
-      "User-Agent": "Kaleido-Luca/1.0 (+https://kaleidofi.xyz)",
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}`);
+const jsonCache = new Map<string, { at: number; data: unknown }>();
+
+async function fetchJson(url: string, ttlMs = 0): Promise<unknown> {
+  if (ttlMs > 0) {
+    const cached = jsonCache.get(url);
+    if (cached && Date.now() - cached.at < ttlMs) {
+      return cached.data;
+    }
   }
-  return res.json();
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
+    try {
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "Kaleido-Luca/1.0 (+https://kaleidofi.xyz)",
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}`);
+      }
+      const data = await res.json();
+      if (ttlMs > 0) {
+        jsonCache.set(url, { at: Date.now(), data });
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < FETCH_RETRIES) continue;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("External DeFi fetch failed");
 }
 
 function asNum(value: unknown): number | null {
@@ -65,6 +90,7 @@ export async function getDefiLlamaData(args: JsonRecord): Promise<JsonRecord> {
     try {
       const data = (await fetchJson(
         `https://api.llama.fi/protocol/${encodeURIComponent(slug)}`,
+        CACHE_TTL_MS,
       )) as JsonRecord;
       const chainTvlsRaw =
         data.currentChainTvls && typeof data.currentChainTvls === "object"
@@ -93,6 +119,34 @@ export async function getDefiLlamaData(args: JsonRecord): Promise<JsonRecord> {
         },
       };
     } catch (err) {
+      // Fallback to tiny /tvl/<slug> endpoint (17B) so a large payload hiccup still returns live TVL.
+      try {
+        const tvlRaw = await fetchJson(
+          `https://api.llama.fi/tvl/${encodeURIComponent(slug)}`,
+          CACHE_TTL_MS,
+        );
+        const totalTvlUsd = asNum(tvlRaw);
+        if (totalTvlUsd !== null) {
+          return {
+            ok: true,
+            source: "defillama",
+            mode: "protocol",
+            observedAt,
+            untrustedContent: true,
+            protocol: {
+              name: slug,
+              symbol: null,
+              category: null,
+              url: null,
+              totalTvlUsd: Math.round(totalTvlUsd),
+              topChains: [],
+              note: "Returned aggregate TVL via fast /tvl fallback endpoint.",
+            },
+          };
+        }
+      } catch {
+        /* fall through to original error */
+      }
       return {
         ok: false,
         source: "defillama",
@@ -111,7 +165,7 @@ export async function getDefiLlamaData(args: JsonRecord): Promise<JsonRecord> {
     const limit = Math.min(12, Math.max(1, Math.floor(asNum(args.limit) ?? 8)));
 
     try {
-      const payload = (await fetchJson("https://yields.llama.fi/pools")) as {
+      const payload = (await fetchJson("https://yields.llama.fi/pools", YIELDS_CACHE_TTL_MS)) as {
         data?: Array<Record<string, unknown>>;
       };
       const rows = Array.isArray(payload.data) ? payload.data : [];
@@ -169,7 +223,7 @@ export async function getDefiLlamaData(args: JsonRecord): Promise<JsonRecord> {
   const chainFilter = typeof args.chain === "string" ? args.chain.trim().toLowerCase() : "";
   const limit = Math.min(20, Math.max(1, Math.floor(asNum(args.limit) ?? 12)));
   try {
-    const rows = (await fetchJson("https://api.llama.fi/v2/chains")) as Array<Record<string, unknown>>;
+    const rows = (await fetchJson("https://api.llama.fi/v2/chains", CACHE_TTL_MS)) as Array<Record<string, unknown>>;
     const list = Array.isArray(rows) ? rows : [];
     const matched = list
       .filter((c) => !chainFilter || String(c.name ?? "").toLowerCase().includes(chainFilter))
