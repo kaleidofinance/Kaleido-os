@@ -286,6 +286,13 @@
   padding: var(--k-s2) var(--k-s4);
   cursor: pointer;
 }
+.taskActions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--k-s2);
+}
 .taskBtn:hover {
   background: var(--k-hover);
 }

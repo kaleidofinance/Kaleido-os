@@ -174,6 +174,31 @@ export function findLatestAcrossChains(
   return best;
 }
 
+const SWAP_KINDS: ReadonlySet<string> = new Set([
+  "swap",
+  "swapMultiHop",
+  "aggregatorSwap",
+  "argusSwap",
+]);
+
+/** Every swap this browser logged for the wallet, on any of `chainIds`, newest
+ *  first. A bundled trade logs one hash per step, so hashes are de-duplicated. */
+export function findSwapsAcrossChains(
+  chainIds: readonly number[],
+  address: string | undefined,
+  read: (chainId: number, address: string) => TxLogEntry[] = readTxLog,
+): { chainId: number; hash: string }[] {
+  if (!address) return [];
+  const seen = new Map<string, { chainId: number; hash: string; at: number }>();
+  for (const chainId of chainIds)
+    for (const e of read(chainId, address))
+      if (SWAP_KINDS.has(e.kind) && e.status !== "reverted")
+        seen.set(e.hash.toLowerCase(), { chainId, hash: e.hash, at: e.at });
+  return [...seen.values()]
+    .sort((a, b) => b.at - a.at)
+    .map(({ chainId, hash }) => ({ chainId, hash }));
+}
+
 /* ------------------------------------------------------------------- write -- */
 
 export function recordTx(

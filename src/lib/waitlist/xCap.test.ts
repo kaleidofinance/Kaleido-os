@@ -26,9 +26,9 @@ check("the cap is 1,000 claims", X_TASK_CAP === 1000);
 // capped.
 const capped = Object.keys(CAPPED_X_TASKS).sort();
 check(
-  "the capped tasks include historical ARGUS, Luca, Elysium, Peach, Synthra, and Tower tasks",
+  "the capped tasks include historical ARGUS, Luca, Elysium, Peach, Synthra, Tower, Zero Bridge, and Antseed tasks",
   JSON.stringify(capped) ===
-    JSON.stringify(["absexit", "argus", "argus2", "argusIntegration", "argusIntegrationComment", "commented", "elysiumIntegration", "elysiumIntegrationComment", "elysiumLending", "elysiumLendingComment", "lucaModelIntegration", "lucaModelIntegrationComment", "peachIntegration", "peachIntegrationComment", "robinhoodIntegration", "robinhoodIntegrationComment", "synthraIntegration", "synthraIntegrationComment", "towerIntegration", "towerIntegrationComment", "zeroBridgeIntegration", "zeroBridgeIntegrationComment"]),
+    JSON.stringify(["absexit", "antseedIntegration", "antseedIntegrationComment", "argus", "argus2", "argusIntegration", "argusIntegrationComment", "commented", "elysiumIntegration", "elysiumIntegrationComment", "elysiumLending", "elysiumLendingComment", "lucaModelIntegration", "lucaModelIntegrationComment", "peachIntegration", "peachIntegrationComment", "robinhoodIntegration", "robinhoodIntegrationComment", "synthraIntegration", "synthraIntegrationComment", "towerIntegration", "towerIntegrationComment", "zeroBridgeIntegration", "zeroBridgeIntegrationComment"]),
 );
 check("argus is first-100", X_TASK_CAPS.argus === 100 && capForColumn("x_argus_at") === 100);
 check("argus batch 2 is 50", capForColumn("x_argus2_at") === 50);
