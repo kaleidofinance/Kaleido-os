@@ -213,7 +213,13 @@ export const CHAINS: ChainMeta[] = [
     network: "testnet",
     pairChainId: 8453,
     nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://sepolia.base.org"],
+    /* sepolia.base.org answers getLogs for 200 blocks at most, so it is last;
+       publicnode drops old logs, so it is second. */
+    rpcUrls: [
+      "https://base-sepolia.gateway.tenderly.co",
+      "https://base-sepolia-rpc.publicnode.com",
+      "https://sepolia.base.org",
+    ],
     blockExplorer: { name: "Basescan", url: "https://sepolia.basescan.org" },
     iconId: "base-sepolia",
     color: "#0052ff",
