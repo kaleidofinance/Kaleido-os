@@ -953,6 +953,11 @@ const PORTFOLIO_POSSESSIVE =
 const PORTFOLIO_HOWMUCH =
   /\bhow much\b[\s\S]*?\bi\s+(?:have|own|hold|got|'?ve\s+got)\b/;
 
+/** "in my portfolio", "across all assets": the whole wallet, not a chain. Removed
+ *  before looking for a chain qualifier. */
+const PORTFOLIO_WHOLE =
+  /\b(?:in|on|across)\s+(?:all\s+)?(?:of\s+)?(?:my\s+)?(?:portfolio|wallet|account|assets|tokens|holdings)\b/gi;
+
 /** Whole requests that mean this and nothing else. Compared, not searched. */
 const PORTFOLIO_ALONE = [
   "balance",
@@ -2681,7 +2686,7 @@ function parseCommandOnce(
       /* A chain-qualified request must never fall through to the all-wallet
          portfolio answer. If the chain cannot be resolved, let the agent ask
          or explain the limitation instead of silently widening the request. */
-      if (!scope && /\b(?:on|in|across)\b/i.test(text))
+      if (!scope && /\b(?:on|in|across)\b/i.test(text.replace(PORTFOLIO_WHOLE, "")))
         return { status: "unknown" };
       return {
         status: "ok",

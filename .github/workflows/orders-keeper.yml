@@ -51,8 +51,9 @@
 name: orders-keeper
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  # No schedule since 2026-12-26. The database moved to the Hostinger server on
+  # 2026-12-08 and only listens there, so a GitHub runner cannot reach it.
+  # scripts/run-orders-keeper.sh runs this job from the server's cron instead.
   workflow_dispatch:
     inputs:
       chains:

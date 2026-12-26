@@ -11,14 +11,14 @@ assert.equal(yieldTool?.kind, "read");
   const unsupported = await runReadTool(
     "getLendingAssets",
     {},
-    99901,
+    8453,
     undefined,
     "mainnet",
   );
   assert.equal(unsupported.status, "unsupported");
   assert.equal(unsupported.data, null);
   assert.deepEqual(unsupported.scope, {
-    chainIds: [99901],
+    chainIds: [8453],
     networkMode: "mainnet",
   });
   assert.match(unsupported.warnings[0] ?? "", /not deployed/i);
@@ -26,7 +26,7 @@ assert.equal(yieldTool?.kind, "read");
   const yieldUnsupported = await runReadTool(
     "getYieldSources",
     {},
-    99901,
+    8453,
     undefined,
     "mainnet",
   );

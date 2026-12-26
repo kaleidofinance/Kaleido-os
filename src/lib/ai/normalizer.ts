@@ -117,7 +117,7 @@ export function arcMainnetLine(lending: ArcLending | null): string {
   if (!lending) {
     return "Arc mainnet is live with real value. Arc offers token swaps, concentrated-liquidity pools and bridging, including native USDC through Circle CCTP. USDC pays gas. Arc lending is not available without registered lending assets. kfUSD mint/redeem and KLD staking are not deployed on Arc mainnet. Product availability is chain-specific; do not apply Arc's limits to BNB Smart Chain or Robinhood Chain.";
   }
-  return `Arc mainnet is live with real value. Arc offers token swaps, concentrated-liquidity pools, bridging and the peer-to-peer lending book. Borrow ${orList(lending.loanable)} against ${orList(lending.collateral)} collateral, or lend ${orList(lending.loanable)} at a rate and term you set. Native USDC pays gas and is not collateral. kfUSD mint/redeem and KLD staking are not deployed on Arc mainnet. Product availability is chain-specific; do not apply Arc's limits to BNB Smart Chain or Robinhood Chain.`;
+  return `Arc mainnet is live with real value. Arc offers token swaps, concentrated-liquidity pools, bridging and the peer-to-peer lending book. Borrow ${orList(lending.loanable)} against ${orList(lending.collateral)} collateral, or lend ${orList(lending.loanable)} at a rate and term you set. What a loan owes, interest included, can be at most 75% of the collateral's value, with a $10 minimum loan. Native USDC pays gas and is not collateral. kfUSD mint/redeem and KLD staking are not deployed on Arc mainnet. Product availability is chain-specific; do not apply Arc's limits to BNB Smart Chain or Robinhood Chain.`;
 }
 
 export function bscMainnetLine(): string {

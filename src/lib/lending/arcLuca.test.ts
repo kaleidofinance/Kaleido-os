@@ -178,14 +178,14 @@ async function run() {
   // ───────────────────────────────────────────── 1. what Luca says about Arc lending
   console.log("\n1. Luca's statement follows the registry");
   const live = arcMainnetLine({ collateral: ["EURC", "cirBTC"], loanable: ["USDC"] });
-  check("live: four products, lending among them", /exactly FOUR things/.test(live) && /peer-to-peer lending book/.test(live));
-  check("live: names the real collateral and the loan currency", /against EURC or cirBTC collateral/.test(live) && /borrow USDC \(native USDC/.test(live));
-  check("live: states the 75% cap, the $10 floor, and that USDC is not collateral", /75%/.test(live) && /\$10 minimum/.test(live) && /NOT accepted as collateral/.test(live));
+  check("live: lending is offered beside swaps, pools and bridging", /swaps, concentrated-liquidity pools, bridging and the peer-to-peer lending book/.test(live));
+  check("live: names the real collateral and the loan currency", /Borrow USDC against EURC or cirBTC collateral/.test(live));
+  check("live: states the 75% cap, the $10 floor, and that USDC is not collateral", /75%/.test(live) && /\$10 minimum/.test(live) && /Native USDC pays gas and is not collateral/.test(live));
   check("live: no longer lists the lending book as testnet-only", !/lending book, kfUSD/.test(live));
-  check("not live: the old statement, word for word", /exactly THREE things/.test(arcMainnetLine(null)) && /lending book, kfUSD\/kafUSD, KLD staking, and limit orders run only on the testnets/.test(arcMainnetLine(null)));
+  check("not live: lending is stated as unavailable and never offered", /Arc lending is not available/.test(arcMainnetLine(null)) && !/lending book|Borrow/.test(arcMainnetLine(null)));
   check("points line: lending on Arc only when live", /lending and borrowing on Arc mainnet/.test(arcPointsLine({ collateral: ["EURC"], loanable: ["USDC"] })) && /lending, borrowing and staking on the testnets/.test(arcPointsLine(null)));
   check("PRODUCT_STATE carries the registry's answer", PRODUCT_STATE.includes(arcMainnetLine(ARC_LENDING)));
-  check("the mainnet directive names the lending book iff live", MAINNET_DIRECTIVE.includes("the lending book") === !!ARC_LENDING);
+  check("the mainnet directive defers to each chain's own deployment", /selected mainnet's deployed contracts and registered assets/.test(MAINNET_DIRECTIVE));
   check("ARC_LENDING is exactly the registry reading", JSON.stringify(ARC_LENDING) === JSON.stringify(arcLending()));
 
   const helpLive = capabilityHelp({ showTestnets: false, arcLending: { collateral: ["EURC", "cirBTC"], loanable: ["USDC"] } });
