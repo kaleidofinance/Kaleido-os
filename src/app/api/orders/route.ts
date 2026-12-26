@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import { supabaseAdmin, isAdminConfigured } from "@/lib/supabase/serverClient";
 import { getContracts } from "@/constants/registry";
+import { providerForChain } from "@/config/provider";
+import { walletAcceptsSignature } from "@/lib/dex/makerSignature";
 import { readMakerOrders } from "@/lib/dex/orderStore";
 import {
   orderHash,
@@ -229,13 +231,24 @@ export async function POST(request: NextRequest) {
   /* Three answers, and the third is why this is not a simple boolean. A contract
      wallet's ERC-1271 signature is not recoverable ECDSA at all, so "could not
      recover" is not "forged" — and in-app email and social logins are smart
-     accounts. Those are stored flagged; the keeper's `checkFill` settles them
-     against the chain, which is the only thing that can. */
+     accounts. Those are asked of the wallet itself, on chain. */
   const verdict = recoverMaker(signed);
   if (verdict.ok === false && "reason" in verdict) {
     return NextResponse.json({ error: verdict.reason }, { status: 400 });
   }
-  const sigUnverified = verdict.ok === false;
+  let sigUnverified = verdict.ok === false;
+  if (sigUnverified) {
+    const provider = providerForChain(chainId);
+    const answer = provider
+      ? await walletAcceptsSignature(provider, order.maker, signed.hash, signed.signature)
+      : "unknown";
+    if (answer === "no")
+      return NextResponse.json(
+        { error: "That signature doesn't come from the maker named in the order." },
+        { status: 400 },
+      );
+    sigUnverified = answer !== "yes";
+  }
 
   const row = {
     order_hash: signed.hash,

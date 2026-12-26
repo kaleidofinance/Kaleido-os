@@ -424,6 +424,17 @@ const row = (over: Partial<StoredOrder> & { createdAt: string }): StoredOrder =>
   );
 }
 {
+  /* Orders that never fill must not hold every slot: over the next cycles each
+     row gets its turn. */
+  const rows = Array.from({ length: 7 }, (_, i) =>
+    row({ createdAt: `2026-09-0${i + 1}T00:00:00+00:00` }),
+  );
+  const seen = new Set<string>();
+  for (let cycle = 0; cycle < 4; cycle++)
+    for (const r of sweepable(rows, NOW + cycle * 300, 2).take) seen.add(r.createdAt);
+  check("a full book is rotated through, so no order is starved", seen.size === 7, show([...seen]));
+}
+{
   /* Expired but still `open`, which is the normal state of things: the status
      column is this keeper's cache and nothing writes it until a cycle looks. */
   const stale = row({ createdAt: "2026-09-01T00:00:00+00:00" });
