@@ -12,7 +12,7 @@
 //      anything that is not one rather than throwing and losing the whole page.
 
 import { AbiCoder, id, zeroPadValue } from "ethers";
-import { decodeSwap, isPrunedHistory, planSpans } from "./candleIndex.ts";
+import { decodeSwap, isPrunedHistory, planSpans, scanEnd } from "./candleIndex.ts";
 
 let pass = 0;
 let fail = 0;
@@ -25,6 +25,13 @@ const check = (name: string, ok: boolean, got?: string) => {
     console.log(`  FAIL ${name}${got === undefined ? "" : ` ${got}`}`);
   }
 };
+
+console.log("\n— one run is bounded and never passes the head —");
+{
+  check("a small gap is scanned to the head", scanEnd(100, 250, 1000) === 250);
+  check("a large backlog stops at the limit", scanEnd(100, 1_000_000, 1000) === 1099);
+  check("the next run starts where the last stopped", scanEnd(1100, 1_000_000, 1000) === 2099);
+}
 
 console.log("\n— planSpans covers the range exactly —");
 {

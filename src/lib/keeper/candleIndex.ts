@@ -75,6 +75,9 @@ const REORG_MARGIN = Number(process.env.CANDLE_REORG_MARGIN ?? 5);
 const DEFAULT_SPAN = Number(process.env.CANDLE_SPAN ?? 10_000);
 /** First-run window when there is no cursor yet. */
 const DEFAULT_LOOKBACK = Number(process.env.CANDLE_LOOKBACK ?? 100_000);
+/** Most blocks one run scans per chain. A chain that fell far behind catches up
+ *  over several runs, saving its place each time, instead of never finishing. */
+const MAX_BLOCKS = Number(process.env.CANDLE_MAX_BLOCKS ?? 300_000);
 /** Pace between calls on an endpoint that rate-limits (Arc). 0 elsewhere. */
 const DELAY_MS = Number(process.env.CANDLE_DELAY_MS ?? 0);
 
@@ -110,6 +113,11 @@ export function planSpans(
     out.push({ start, end: Math.min(start + width - 1, to) });
   }
   return out;
+}
+
+/** The last block this run scans: the head, or `max` blocks on from `from`. */
+export function scanEnd(from: number, head: number, max: number): number {
+  return Math.min(head, from + Math.max(1, Math.floor(max)) - 1);
 }
 
 /**
@@ -263,12 +271,14 @@ export async function indexChain(
       return { ...base, pool: pool.address, fromBlock: from, toBlock: head };
     }
 
+    const to = scanEnd(from, head, MAX_BLOCKS);
+
     /* Collect Swap logs across the window, then the timestamps for the blocks
        they landed in — swaps are rare on these pools, so unique blocks are few
        and one getBlock each is cheap. */
     const raw: Array<{ blockNumber: number; logIndex: number; tick: number }> = [];
     let prunedSpans = 0;
-    for (const { start, end } of planSpans(from, head, span)) {
+    for (const { start, end } of planSpans(from, to, span)) {
       let logs: ethers.Log[];
       try {
         logs = await withRetry(() =>
@@ -335,7 +345,7 @@ export async function indexChain(
         ...base,
         pool: pool.address,
         fromBlock: from,
-        toBlock: head,
+        toBlock: to,
         swaps: swaps.length,
         candles: fresh.length,
         wrote: false,
@@ -344,17 +354,17 @@ export async function indexChain(
 
     if (fresh.length > 0) {
       const { error } = await upsertCandles(chainId, pool.address, fresh);
-      if (error) return { ...base, pool: pool.address, fromBlock: from, toBlock: head, error };
+      if (error) return { ...base, pool: pool.address, fromBlock: from, toBlock: to, error };
     }
     /* Advance the cursor even when nothing traded: the empty range is scanned,
        and re-scanning it forever is the one thing the cursor exists to prevent. */
-    const { error: cErr } = await setCursor(chainId, pool.address, head);
+    const { error: cErr } = await setCursor(chainId, pool.address, to);
 
     return {
       ...base,
       pool: pool.address,
       fromBlock: from,
-      toBlock: head,
+      toBlock: to,
       swaps: swaps.length,
       candles: fresh.length,
       wrote: fresh.length > 0,
