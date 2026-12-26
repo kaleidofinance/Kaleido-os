@@ -262,20 +262,21 @@ export function reconcile(
   };
 }
 
+/** How often the keeper runs; see scripts/run-orders-keeper.sh. */
+const CYCLE_SECS = 300;
+
 /**
  * The orders a sweep should look at, oldest first.
  *
  * `expiry` is checked here as well as in the query because the row's `status` is
  * this keeper's own cache: a row can be `open` and expired at once, and the whole
  * cost of the pair is one wasted `checkFill` per cycle per dead order. Sorting by
- * `createdAt` is what keeps a long-standing order from being starved by newer ones
- * when the cap below bites — the same reason the table's sweep index is ordered
- * that way.
+ * `createdAt` gives the cap below a fixed order to rotate through.
  *
- * `limit` bounds one cycle's RPC spend rather than the work: what is dropped is
- * dropped for this cycle only, and the next one sees it first because the sort is
- * stable and the filled ones have left the set. The caller logs the number
- * dropped — a silent cap reads as "we looked at everything".
+ * `limit` bounds one cycle's RPC spend rather than the work. When it bites, each
+ * five-minute cycle starts where the last one ended. Always taking the oldest
+ * would let `limit` orders that never fill block every order behind them. The
+ * caller logs the number dropped — a silent cap reads as "we looked at everything".
  */
 export function sweepable(
   rows: StoredOrder[],
@@ -285,5 +286,10 @@ export function sweepable(
   const live = rows
     .filter((r) => r.status === "open" && r.order.expiry > now)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return { take: live.slice(0, limit), dropped: Math.max(0, live.length - limit) };
+  if (live.length <= limit) return { take: live, dropped: 0 };
+  const start = (Math.floor(now / CYCLE_SECS) * limit) % live.length;
+  return {
+    take: [...live.slice(start), ...live.slice(0, start)].slice(0, limit),
+    dropped: live.length - limit,
+  };
 }

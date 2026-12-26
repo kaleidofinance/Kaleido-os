@@ -288,7 +288,12 @@ function defaultDeps(): LiquidatorDeps {
     if (!p) {
       const meta = getChainMeta(chainId);
       if (!meta?.rpcUrls?.[0]) throw new Error(`no RPC for chain ${chainId}`);
-      p = new ethers.JsonRpcProvider(meta.rpcUrls[0], { chainId, name: String(chainId) }, { staticNetwork: true });
+      /* ethers retries a throttled request for minutes, which one refusing endpoint
+         turned into a five-minute run. Fail that loan and move on instead. */
+      const request = new ethers.FetchRequest(meta.rpcUrls[0]);
+      request.timeout = 15_000;
+      request.setThrottleParams({ maxAttempts: 3 });
+      p = new ethers.JsonRpcProvider(request, { chainId, name: String(chainId) }, { staticNetwork: true });
       providers.set(chainId, p);
     }
     return p;
