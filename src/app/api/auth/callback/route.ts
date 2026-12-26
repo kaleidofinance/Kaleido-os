@@ -5,6 +5,33 @@ import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Send the user back to Rewards, which shows the reason beside the X task. These
+ * used to answer JSON, which left people on a blank page of code with no way back.
+ */
+function backWithError(req: Request, reason: "cancelled" | "session" | "failed") {
+  const here = publicOrigin(req);
+  let target = new URL(
+    "/rewards",
+    isKaleidoHost(here.hostname) ? "https://app.kaleidofi.xyz" : here,
+  );
+  const returnTo = cookies().get("twitter_return_to")?.value;
+  if (returnTo) {
+    try {
+      const u = new URL(returnTo);
+      if (
+        u.pathname === "/rewards" &&
+        (isKaleidoHost(u.hostname) || u.origin === here.origin)
+      )
+        target = u;
+    } catch {
+      /* not a URL — keep the default */
+    }
+  }
+  target.searchParams.set("xError", reason);
+  return NextResponse.redirect(target);
+}
+
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
@@ -12,13 +39,8 @@ export async function GET(req: Request) {
     const code = searchParams.get("code");
     const state = searchParams.get("state");
 
-    if (!code) {
-      return NextResponse.json({ error: "Missing code" }, { status: 400 });
-    }
-
-    if (!state) {
-      return NextResponse.json({ error: "Missing state" }, { status: 400 });
-    }
+    if (!code || !state)
+      return backWithError(req, searchParams.get("error") ? "cancelled" : "failed");
 
     // Retrieve cookies with detailed logging
     const cookieStore = cookies();
@@ -37,38 +59,10 @@ export async function GET(req: Request) {
       receivedState: state ? "present" : "missing",
     });
 
-    if (!storedState) {
-      return NextResponse.json(
-        {
-          error: "Missing stored state",
-          debug: { allCookies: allCookies.map((c) => c.name) },
-        },
-        { status: 400 },
-      );
-    }
-
-    if (state !== storedState) {
-      return NextResponse.json(
-        {
-          error: "Invalid state",
-          debug: { stateMatch: false },
-        },
-        { status: 400 },
-      );
-    }
-
-    if (!codeVerifier) {
-      return NextResponse.json(
-        {
-          error: "Missing code verifier",
-          debug: {
-            allCookies: allCookies.map((c) => c.name),
-            expectedCookie: "twitter_code_verifier",
-          },
-        },
-        { status: 400 },
-      );
-    }
+    /* No cookies means the flow started in another browser: on a phone, X's app
+       often reopens the link outside the wallet's own browser. */
+    if (!storedState || !codeVerifier) return backWithError(req, "session");
+    if (state !== storedState) return backWithError(req, "failed");
 
     /*
      * The OAuth client secret, read straight off process.env rather than
@@ -115,10 +109,7 @@ export async function GET(req: Request) {
     if (!tokenResponse.ok) {
       const error = await tokenResponse.text();
       console.error("Token exchange failed:", error);
-      return NextResponse.json(
-        { error: "Token exchange failed", details: error },
-        { status: 500 },
-      );
+      return backWithError(req, "failed");
     }
 
     const tokenData = await tokenResponse.json();
@@ -130,11 +121,8 @@ export async function GET(req: Request) {
     });
 
     if (!userResponse.ok) {
-      const error = await userResponse.text();
-      return NextResponse.json(
-        { error: "Failed to fetch user info", details: error },
-        { status: 500 },
-      );
+      console.error("X user lookup failed:", await userResponse.text());
+      return backWithError(req, "failed");
     }
 
     const userData = await userResponse.json();
@@ -215,9 +203,6 @@ export async function GET(req: Request) {
     return response;
   } catch (err) {
     console.error("API error:", err);
-    return NextResponse.json(
-      { error: "Internal Server Error" },
-      { status: 500 },
-    );
+    return backWithError(req, "failed");
   }
 }

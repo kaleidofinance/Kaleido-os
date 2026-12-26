@@ -12,7 +12,7 @@ import { defineChain } from "thirdweb/chains";
 import { client } from "@/config/client";
 import { WALLETS, APP_METADATA } from "@/config/wallets";
 import { CHAINS_BY_ID, toThirdwebChainOptions } from "@/constants/chains";
-import { findLatestAcrossChains } from "@/lib/v2/txLog";
+import { findLatestAcrossChains, findSwapsAcrossChains } from "@/lib/v2/txLog";
 import type { WaitlistStatus } from "@/lib/waitlist/status";
 import {
   CHECKIN_POINTS,
@@ -25,6 +25,13 @@ import {
 } from "@/lib/rewards/checkin";
 import { normalizeCode, redeemMessage } from "@/lib/rewards/redeem";
 import { tierIncrement } from "@/lib/waitlist/swapVolume";
+import {
+  MAX_VERIFY_TXS,
+  describeVerify,
+  parseTxHashes,
+  verifyVolumeMessage,
+  type VerifyResult,
+} from "@/lib/waitlist/verifyVolume";
 
 /** "Day 3/7 of streak", or "7-day streak 🔥" on a bonus day. */
 const streakLabel = (n: number) => {
@@ -88,6 +95,14 @@ const xTaskMessage = (address: string, task: XTaskKey) =>
       : `Confirm my Kaleido waitlist X ${task} for wallet ${address}.`;
 const transactionTaskMessage = (address: string) =>
   `Confirm my first Kaleido bridge transaction for wallet ${address}.`;
+
+/** Why X sign-in came back empty-handed; codes from /api/auth/callback. */
+const X_ERRORS: Record<string, string> = {
+  cancelled: "X sign-in was cancelled. Tap the button to try again.",
+  session:
+    "X sign-in finished in a different browser. Open Kaleido in Chrome or Safari, or stay inside your wallet's browser, and try again.",
+  failed: "X didn't complete the sign-in. Please try again.",
+};
 
 const rewardsError = (value: unknown, fallback: string) =>
   value === "not registered"
@@ -169,6 +184,15 @@ export default function WaitlistPage() {
   const [transactionBusy, setTransactionBusy] = useState<"bridge" | null>(null);
   const [bridgeOpened, setBridgeOpened] = useState(false);
   const [txHashInputs, setTxHashInputs] = useState({ bridge: "" });
+  const [xNotice, setXNotice] = useState<string | null>(null);
+  /* Verify on the volume tasks. `tier` is the row whose button was pressed, so
+     its input and result show there. */
+  const [volume, setVolume] = useState<{
+    tier: string | null;
+    input: string;
+    busy: boolean;
+    note: string | null;
+  }>({ tier: null, input: "", busy: false, note: null });
 
   useEffect(() => {
     try {
@@ -176,6 +200,8 @@ export default function WaitlistPage() {
       const r = params.get("ref");
       if (r) setRef(r);
       if (params.get("relinkX") === "1") setRelinkPending(true);
+      const xError = params.get("xError");
+      if (xError) setXNotice(X_ERRORS[xError] ?? X_ERRORS.failed);
     } catch {
       /* no query */
     }
@@ -467,6 +493,70 @@ export default function WaitlistPage() {
     ],
   );
 
+  /* Send this browser's logged swaps, plus anything pasted, to be checked on
+     chain. With neither, open the input and ask for a link. */
+  const verifyVolume = useCallback(
+    async (tier: string) => {
+      if (!account || volume.busy) return;
+      const pasted = volume.tier === tier ? volume.input.trim() : "";
+      const hashes = parseTxHashes(pasted);
+      const show = (note: string | null, busy = false) =>
+        setVolume((v) => ({ ...v, tier, busy, note }));
+      if (pasted && hashes.length === 0) {
+        show("That isn't a transaction link or hash.");
+        return;
+      }
+      const txs: { hash: string; chainId?: number }[] = pasted
+        ? hashes.map((hash) => ({ hash }))
+        : findSwapsAcrossChains(
+            Object.keys(CHAINS_BY_ID).map(Number),
+            account.address,
+          );
+      if (txs.length === 0) {
+        show("Paste the transaction link of your swap, then tap Verify.");
+        return;
+      }
+      show("Checking your swaps…", true);
+      try {
+        const signature = await account.signMessage({
+          message: verifyVolumeMessage(account.address),
+        });
+        const results: VerifyResult[] = [];
+        for (let i = 0; i < txs.length; i += MAX_VERIFY_TXS) {
+          const res = await fetch("/api/waitlist/volume", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              address: account.address,
+              signature,
+              txs: txs.slice(i, i + MAX_VERIFY_TXS),
+            }),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (results.length === 0) {
+              show(rewardsError(d.error, "Couldn't check your swaps. Try again."));
+              return;
+            }
+            break;
+          }
+          results.push(...(d.results as VerifyResult[]));
+        }
+        setVolume({ tier, input: "", busy: false, note: describeVerify(results) });
+        // The task totals refresh every minute on the server.
+        if (results.some((r) => r.status === "counted"))
+          setTimeout(() => void loadStatus(), 75_000);
+      } catch (e) {
+        show(
+          e instanceof Error && /reject|denied/i.test(e.message)
+            ? "Signature rejected."
+            : "Couldn't check your swaps. Try again.",
+        );
+      }
+    },
+    [account, volume, loadStatus],
+  );
+
   const openKaleidoForBridgeTask = useCallback(() => {
     if (!account?.address) return;
     window.localStorage.setItem(bridgeOpenedKey(account.address), "1");
@@ -504,6 +594,16 @@ export default function WaitlistPage() {
       window.location.href = "/api/auth/twitter?returnTo=" + encodeURIComponent("/rewards?relinkX=1");
     }
   }, [relinkPending, xLinkedCookie, xCookieHandle, status?.xHandle, postXTask]);
+
+  /* Back from "Change X" with the account that is already linked: X reuses the
+     browser's current login, so without a word here the button seems to do
+     nothing. */
+  const sameXAccount = Boolean(
+    relinkPending &&
+      xLinkedCookie &&
+      xCookieHandle &&
+      xCookieHandle.toLowerCase() === status?.xHandle?.toLowerCase(),
+  );
 
   const openIntent = useCallback(
     (task: "follow" | "retweet" | "comment" | "launch" | "llama" | "argus" | "argus2" | "elysiumIntegration" | "elysiumIntegrationComment" | "elysiumLending" | "elysiumLendingComment" | "peachIntegration" | "peachIntegrationComment" | "synthraIntegration" | "synthraIntegrationComment" | "towerIntegration" | "towerIntegrationComment" | "zeroBridgeIntegration" | "zeroBridgeIntegrationComment" | "antseedIntegration" | "antseedIntegrationComment") => {
@@ -785,6 +885,12 @@ export default function WaitlistPage() {
                           ? `Linked${status.xHandle ? ` @${status.xHandle}` : ""}${status.xTasks.linked.counted ? "" : " · counts within 5h"}`
                           : "+100 $kPoint"}
                       </span>
+                      {xNotice || sameXAccount ? (
+                        <span className={s.taskMeta} role="status">
+                          {xNotice ??
+                            `You're still signed in to X as @${xCookieHandle}. Switch accounts on x.com, then tap Change X.`}
+                        </span>
+                      ) : null}
                     </div>
                     {status.xTasks.linked.done ? (
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1109,9 +1215,9 @@ export default function WaitlistPage() {
                   </li>
 
                   {/* Swap-volume milestones. Completion is derived on-chain from
-                  the wallet's credited Kaleido swap volume (see lib/waitlist/
-                  swapVolume), so there is nothing to verify by hand — a tier
-                  lights up once the swaps are indexed. Highest reached tier pays;
+                  the wallet's recorded Kaleido swap volume (see lib/waitlist/
+                  swapVolume). Arc swaps the indexer sees arrive on their own;
+                  Verify adds the rest, from the chain. Highest reached tier pays;
                   lower completed tiers read "included" so shown points match the
                   credited total. */}
                   {(status.swapVolume?.tiers ?? []).map((tier) => (
@@ -1137,18 +1243,51 @@ export default function WaitlistPage() {
                                 { maximumFractionDigits: 2 },
                               )} / $${tier.threshold}`}
                         </span>
+                        {volume.tier === tier.key ? (
+                          <>
+                            {!tier.done ? (
+                              <input
+                                className={s.taskHashInput}
+                                value={volume.input}
+                                onChange={(event) => {
+                                  const input = event.target.value;
+                                  setVolume((v) => ({ ...v, input }));
+                                }}
+                                placeholder="Paste swap tx link"
+                                aria-label="Swap transaction link or hash"
+                                spellCheck={false}
+                              />
+                            ) : null}
+                            {volume.note ? (
+                              <span className={s.taskMeta} role="status">
+                                {volume.note}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : null}
                       </div>
                       {tier.done ? (
                         <span className={s.taskDone}>✓</span>
                       ) : (
-                        <button
-                          className={s.taskBtn}
-                          onClick={() => {
-                            window.location.href = "/trade/swap";
-                          }}
-                        >
-                          Trade
-                        </button>
+                        <div className={s.taskActions}>
+                          <button
+                            className={s.taskBtn}
+                            onClick={() => {
+                              window.location.href = "/trade/swap";
+                            }}
+                          >
+                            Trade
+                          </button>
+                          <button
+                            className={s.taskBtn}
+                            onClick={() => void verifyVolume(tier.key)}
+                            disabled={volume.busy}
+                          >
+                            {volume.busy && volume.tier === tier.key
+                              ? "Checking…"
+                              : "Verify"}
+                          </button>
+                        </div>
                       )}
                     </li>
                   ))}

@@ -38,6 +38,19 @@ export function lifiMonetizationParams(): Record<string, string> {
   return params;
 }
 
+/** Whether LI.FI recorded this transaction under our integrator name. Throws when
+ *  LI.FI cannot answer, so callers can tell "no" from "unknown". */
+export async function lifiTxIsOurs(txHash: string, chainId: number): Promise<boolean> {
+  const res = await fetch(
+    `https://li.quest/v1/status?txHash=${txHash}&fromChain=${chainId}`,
+    { headers: lifiAuthHeaders(), cache: "no-store", signal: AbortSignal.timeout(10_000) },
+  );
+  if (!res.ok) throw new Error(`LI.FI status ${res.status}`);
+  const d = (await res.json()) as { metadata?: { integrator?: string } };
+  if (!d.metadata?.integrator) throw new Error("LI.FI has not indexed this transaction");
+  return d.metadata.integrator === lifiIntegrator();
+}
+
 /** The API-key header, or nothing when no key is set (quotes still work). */
 export function lifiAuthHeaders(): Record<string, string> {
   const key = process.env.LIFI_API_KEY;
