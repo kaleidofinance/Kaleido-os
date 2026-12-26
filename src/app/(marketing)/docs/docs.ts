@@ -303,6 +303,34 @@ export function docBySlug(slug: string): DocEntry | undefined {
  * a decision about it here.
  */
 export const UNPUBLISHED: Record<string, string> = {
+  "docs/EXTERNAL_POOL_REFRESH.md":
+    "An operator runbook for the scheduled refresh of external pool data, including how its endpoint is authenticated.",
+  "docs/rewards-read-models.md":
+    "Internal database notes on how reward balances are computed and refreshed.",
+  "docs/product/BSC_IMPLEMENTATION_STATUS.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_LOAN_ADMISSION.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_LOAN_ASSET_RESEARCH.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_MAINNET_PLAN.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_NETWORK_RESEARCH.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_ORACLE_SOURCES.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_PREFLIGHT.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/BSC_REHEARSAL.md":
+    "An internal record of the BNB Smart Chain rollout, written for whoever deploys and operates it. The user-facing pages cover what is available there.",
+  "docs/product/LUCA_AGENT_HARNESS.md":
+    "An internal engineering plan for the agent. It describes planned work beside shipped work, so publishing it would promise features that do not exist.",
+  "docs/product/LUCA_FULL_AGENT_IMPLEMENTATION_PLAN.md":
+    "An internal engineering plan for the agent. It describes planned work beside shipped work, so publishing it would promise features that do not exist.",
+  "docs/product/LUCA_PROTOCOL_INTEGRATION_PLAN.md":
+    "An internal engineering plan for the agent. It describes planned work beside shipped work, so publishing it would promise features that do not exist.",
+  "docs/product/MULTICHAIN_INTERFACE_MAP.md":
+    "An internal map of which screens support which chain, for engineers. Build state, not product documentation.",
   "docs/guides/SAFE_ADMIN.md":
     "An operator runbook for the admin Safe that owns the live Arc contracts: its address, how admin transactions are prepared and signed, and the order for adding the second signer and raising the threshold. Until that second signer exists, publishing the signing process and the single-signer state is a map to the one key that controls the protocol; none of it is for someone using the app.",
   "docs/product/token.md":

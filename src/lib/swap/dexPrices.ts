@@ -1,3 +1,4 @@
+import { chainTokenByAddress } from "@/constants/tokens";
 import { kyberSwapChainSlug } from "./kyberswap";
 import { ARGUS_CHAIN_ID } from "@/lib/argus/addresses";
 import { readArgusLaunch, readArgusPoolState } from "@/lib/argus/launch";
@@ -66,7 +67,29 @@ export interface DexPriceToken {
 const cache = new Map<string, { at: number; price: number | null }>();
 const TTL_MS = 60_000;
 
+/**
+ * LI.FI's listed price, for when the aggregator gives none: KyberSwap allows this
+ * server only a few requests a minute, and one missing price stops a whole
+ * lending-points run. Registry tokens only, since a listed price for an unknown
+ * token proves nothing.
+ */
+async function listedPrice(chainId: number, address: string): Promise<number | null> {
+  if (!chainTokenByAddress(chainId, address)) return null;
+  try {
+    const res = await fetch(
+      `https://li.quest/v1/token?chain=${chainId}&token=${address}`,
+      { cache: "no-store", signal: AbortSignal.timeout(8_000) },
+    );
+    if (!res.ok) return null;
+    const p = Number(((await res.json()) as { priceUSD?: string }).priceUSD);
+    return Number.isFinite(p) && p > 0 ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 async function priceOne(
+  chainId: number,
   slug: string,
   usdc: { address: string; decimals: number },
   token: DexPriceToken,
@@ -89,6 +112,7 @@ async function priceOne(
     const res = await fetch(`${KYBER_API}/${slug}/api/v1/routes?${qs}`, {
       headers: { "x-client-id": "kaleido-prices" },
       cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
     });
     if (res.ok) {
       const json = (await res.json()) as {
@@ -104,6 +128,7 @@ async function priceOne(
     price = null;
   }
 
+  price ??= await listedPrice(chainId, token.address);
   cache.set(key, { at: Date.now(), price });
   return price;
 }
@@ -138,7 +163,7 @@ export async function dexTokenPrices(
   if (!slug || !usdc || tokens.length === 0) return {};
 
   const prices = await mapLimit(tokens, 5, async (t) => {
-    const p = await priceOne(slug, usdc, t);
+    const p = await priceOne(chainId, slug, usdc, t);
     if (p !== null) return p;
     if (chainId === ARGUS_CHAIN_ID) return argusPrice(t.address);
     if (chainId === ELYSIUM_CHAIN_ID && t.address.toLowerCase() === ELYSIUM_KNTQ.toLowerCase()) {

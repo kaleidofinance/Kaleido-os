@@ -39,8 +39,9 @@
 name: push-watcher
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  # No schedule since 2026-12-26. The database moved to the Hostinger server on
+  # 2026-12-08 and only listens there, so a GitHub runner cannot reach it.
+  # This job was only ever a dry run: APP_URL and PUSH_SEND_SECRET were never set.
   workflow_dispatch: {}
 
 # Skip rather than queue: a slow run must not overlap the next and re-scan a range

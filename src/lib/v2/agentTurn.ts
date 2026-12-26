@@ -245,6 +245,16 @@ const READ_LABELS: Record<string, (args: Record<string, unknown>) => string> = {
       : "Looked for a swap route";
   },
   getLivePools: () => "Checked the live Kaleido pools",
+  getLendingAssets: () => "Checked which assets can be lent and borrowed",
+  getYieldSources: () => "Checked where yield is available",
+  getExternalPools: () => "Checked pools on other exchanges",
+  getAnalytics: () => "Checked Kaleido's analytics",
+  getIntegrations: () => "Checked Kaleido's integrations",
+  getProtocolCapabilities: () => "Checked what Kaleido supports here",
+  researchSources: () => "Read the linked sources",
+  getDefiLlama: () => "Checked DefiLlama",
+  scanDexMarket: () => "Scanned DEX markets",
+  checkTokenSecurity: () => "Checked the token's security",
   getPoolMarket: (a) => {
     const metric = str(a.metric);
     return metric ? `Ranked the pools by ${metric}` : "Ranked the top Kaleido pools";

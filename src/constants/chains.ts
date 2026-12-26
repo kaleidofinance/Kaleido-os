@@ -110,8 +110,10 @@ export const CHAINS: ChainMeta[] = [
     pairChainId: 5042,
     nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
     rpcUrls: [
+      "https://arc-testnet.drpc.org",
+      "https://arc-testnet-rpc.publicnode.com",
+      "https://5042002.rpc.thirdweb.com",
       "https://rpc.testnet.arc.network",
-      "https://rpc.quicknode.testnet.arc.network",
     ],
     blockExplorer: { name: "ArcScan", url: "https://testnet.arcscan.app" },
     iconId: "arc",

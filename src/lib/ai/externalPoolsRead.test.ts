@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EXTERNAL_POOL_REGISTRY } from "../market/externalPoolRegistry";
 import { TOOL_CATALOG } from "./toolCatalog";
 import { runReadTool } from "./readTools";
 
@@ -48,7 +49,10 @@ assert.equal(descriptor?.kind, "read");
   assert.equal(elysium.status, "ok");
   assert.equal(elysium.data?.chainId, 99901);
   assert.equal(elysium.data?.executionSupported, false);
-  assert.equal((elysium.data?.pools as unknown[]).length, 3);
+  assert.equal(
+    (elysium.data?.pools as unknown[]).length,
+    EXTERNAL_POOL_REGISTRY.filter((pool) => pool.chainId === 99901).length,
+  );
 
   const testnet = await runReadTool(
     "getExternalPools",
