@@ -1,4 +1,5 @@
 import { envVars } from "@/constants/envVars";
+import { isKaleidoHost, publicOrigin } from "@/lib/auth/publicOrigin";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
@@ -7,7 +8,6 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    console.log("Search params:", Object.fromEntries(searchParams));
 
     const code = searchParams.get("code");
     const state = searchParams.get("state");
@@ -148,15 +148,15 @@ export async function GET(req: Request) {
     // how we return to the originating subdomain. Accept it only when the host is
     // kaleidofi.xyz or a *.kaleidofi.xyz subdomain (no open redirect); otherwise
     // keep the historical /portfolio default on this host.
-    const host = new URL(req.url).hostname;
-    const isKaleido =
-      host === "kaleidofi.xyz" || host.endsWith(".kaleidofi.xyz");
+    // Not from req.url: behind the proxy that is localhost. See publicOrigin.
+    const here = publicOrigin(req);
+    const isKaleido = isKaleidoHost(here.hostname);
     const returnToCookie = cookieStore.get("twitter_return_to")?.value;
-    let target = new URL("/portfolio", req.url);
+    let target = new URL("/portfolio", here);
     if (returnToCookie) {
       try {
         const u = new URL(returnToCookie);
-        if (u.hostname === "kaleidofi.xyz" || u.hostname.endsWith(".kaleidofi.xyz"))
+        if (isKaleidoHost(u.hostname))
           target = u;
       } catch {
         /* not a URL (e.g. a legacy path) — keep the default */

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { envVars } from "@/constants/envVars";
+import { isKaleidoHost, publicOrigin } from "@/lib/auth/publicOrigin";
 
 export async function GET(req: Request) {
   // Without a client id / redirect uri the authorize URL becomes
@@ -32,7 +33,9 @@ export async function GET(req: Request) {
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("prompt", "consent");
 
-  const { origin, searchParams, hostname } = new URL(req.url);
+  const { searchParams } = new URL(req.url);
+  /* Not from req.url: behind the proxy that is localhost. See publicOrigin. */
+  const { origin, hostname } = publicOrigin(req);
   /*
    * The web domain is kaleidofi.xyz (apex + app.*). Scope the OAuth cookies to
    * `.kaleidofi.xyz` so a flow started on app.kaleidofi.xyz can be completed at
@@ -41,8 +44,7 @@ export async function GET(req: Request) {
    * cookies were host-only and not `secure`, and Link X only worked on the exact
    * host the callback lands on.)
    */
-  const isKaleido =
-    hostname === "kaleidofi.xyz" || hostname.endsWith(".kaleidofi.xyz");
+  const isKaleido = isKaleidoHost(hostname);
 
   const cookieOptions = {
     httpOnly: true,
