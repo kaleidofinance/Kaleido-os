@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAtlasAccount } from "@/hooks/atlas/useAtlasAccount";
+import { useWalletAddress } from "@/lib/wallet";
 import type { CandlestickData, UTCTimestamp } from "lightweight-charts";
 import CandleCanvas from "@/components/v2/CandleCanvas";
 import {
@@ -18,6 +20,7 @@ import {
   type BookRow,
 } from "@/lib/atlas/marketData";
 import type { Interval } from "@/lib/atlas/streams.generated";
+import TradeTicket from "./TradeTicket";
 import s from "../perps.module.css";
 
 const INTERVALS: Interval[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
@@ -34,6 +37,7 @@ export default function PerpsMarkets() {
   const detail = useAtlasDetail(market.id);
   const { key, candles } = useAtlasCandles(market.id, interval);
   const t = tickers[market.id];
+  const { data: account } = useAtlasAccount(useWalletAddress());
 
   /* The chart prints UTC. Shifting every candle by today's offset makes its clock
      agree with the trades list; one offset for all of them keeps times unique
@@ -77,7 +81,12 @@ export default function PerpsMarkets() {
               aria-pressed={m.id === market.id}
               onClick={() => setMarket(m)}
             >
-              <span className={s.base}>{m.base}</span>
+              <span className={s.base}>
+                {m.base}
+                {account?.positions.some((p) => p.marketId === m.id) && (
+                  <span className={s.held}>Open</span>
+                )}
+              </span>
               <span className={s.num}>{price(mt?.markPrice, m.decimals)}</span>
               <span className={`${s.num} ${tone(mt?.priceChangePct24h)}`}>
                 {percent(mt?.priceChangePct24h)}
@@ -201,6 +210,16 @@ export default function PerpsMarkets() {
             </div>
           </section>
         </aside>
+
+        <TradeTicket
+          market={market}
+          quote={
+            t?.markPrice && book?.bids[0] && book.asks[0]
+              ? { bid: book.bids[0].price, ask: book.asks[0].price, mark: Number(t.markPrice) }
+              : null
+          }
+          live={status === "live"}
+        />
       </div>
     </div>
   );

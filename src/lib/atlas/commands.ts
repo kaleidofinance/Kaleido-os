@@ -448,11 +448,14 @@ export function bindInstructionKey(o: {
   scope: keyof typeof KEY_SCOPE;
   builderFeeCapBps: { perp: string; spot: string };
   statements: Statement[];
+  /** Only for a key that is already bound, which must keep the mode it has. */
+  nonceMode?: "gapless" | "increasing";
 }): EncodedCommand {
   const scope = KEY_SCOPE[o.scope];
   const perpBps = feeMantissa(o.builderFeeCapBps.perp, "perp");
   const spotBps = feeMantissa(o.builderFeeCapBps.spot, "spot");
-  const nonceMode = 0; // gapless: a person signing, one order at a time
+  // Gapless by default: a person signing, one order at a time.
+  const nonceMode = o.nonceMode === "increasing" ? 1 : 0;
   return {
     name: "SetInstructionKey",
     selector: "0xef2b",

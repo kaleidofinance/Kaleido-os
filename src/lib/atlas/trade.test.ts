@@ -1,0 +1,331 @@
+/**
+ * Run: npm run test:atlastrade
+ *
+ * The money path: what an order costs, what a Relay quote may make a wallet do,
+ * and what happens when ATLAS doesn't answer. No network.
+ */
+import { ethers } from "ethers";
+import { createThirdwebClient, defineChain } from "thirdweb";
+import { ethers6Adapter } from "thirdweb/adapters/ethers6";
+import { privateKeyToAccount } from "thirdweb/wallets";
+import type { AccountState, KeyList, SymbolInfo } from "./api.generated";
+import { atlasClient } from "./client";
+import { cancelAllOrders, placeOrder } from "./commands";
+import { ATLAS_MAINNET } from "./config";
+import { enableStatements, loadTerms } from "./enable";
+import {
+  FUNDING_ASSETS,
+  RELAY_ATLAS_ACCOUNT,
+  RELAY_DEPOSITORY,
+  checkTopUp,
+  checkWithdrawal,
+  quoteBody,
+  relayStatus,
+  type FundingRequest,
+} from "./funding";
+import { sendCommand, sendEnable } from "./send";
+import { buildTransaction, nextTimestampNonce, signAtlas } from "./signing";
+import {
+  closeOrder,
+  maxLeverage,
+  needsEnabling,
+  openOrder,
+  planOpen,
+  readAccount,
+  type OpenPlan,
+  type OpenRequest,
+} from "./trade";
+
+let pass = 0;
+let fail = 0;
+const check = (name: string, cond: boolean, detail: unknown = "") => {
+  if (cond) pass++;
+  else fail++;
+  console.log(`  ${cond ? "ok  " : "FAIL"} ${name}${cond ? "" : ` ${detail}`}`);
+};
+const eq = (name: string, got: unknown, want: unknown) =>
+  check(name, got === want, `\n    got  ${got}\n    want ${want}`);
+const near = (name: string, got: number, want: number, by: number) =>
+  check(name, Math.abs(got - want) <= by, `got ${got}, want ${want}`);
+const throws = (name: string, fn: () => unknown) => {
+  try {
+    fn();
+    check(name, false, "accepted");
+  } catch {
+    check(name, true);
+  }
+};
+
+/* A public test key from the ATLAS docs. Never fund it. */
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const W = new ethers.Wallet(KEY);
+const ME = W.address;
+
+const BTC = {
+  symbol: "BTCUSDT-PERP", marketId: 4294967297, baseAsset: "BTC", quoteAsset: "USDT", kind: "perp",
+  tickSize: "1", lotSize: "0.00001", minOrderSize: "0.00001", maxOrderSize: "800",
+  minOrderNotional: "10", maxOrderNotional: "50000000", passiveCollarBps: 5000, aggressiveCollarBps: 125,
+  baseDecimals: 8, quoteDecimals: 8, priceScale: 0, qtyScale: 5, multiplier: "1", status: "ACTIVE",
+  mode: "NORMAL", imrBps: 250, mmrBps: 125,
+  marginTiers: [{ notional_cap_usd: 50_000_000, imr_bps: 250, mmr_bps: 125 }],
+} as SymbolInfo;
+const base: OpenRequest = {
+  market: BTC, side: "long", margin: "50", leverage: 5, free: 0,
+  quote: { bid: 99_990, ask: 100_000, mark: 99_995 },
+};
+const ok = (r: Partial<OpenRequest>): OpenPlan => {
+  const p = planOpen({ ...base, ...r });
+  if ("problem" in p) throw new Error(p.problem);
+  return p;
+};
+const refused = (name: string, r: Partial<OpenRequest>) => check(name, "problem" in planOpen({ ...base, ...r }));
+
+function orders() {
+  console.log("\nOpening a position");
+  const p = ok({});
+  eq("size is margin times leverage at the offer", p.size, "0.00250");
+  eq("a buy accepts at most 1% more", p.limit, "101000");
+  near("needs the margin and a little for fees", p.need, 50.63, 0.001);
+  eq("an empty account is short of all of it", p.shortfall, p.need);
+  eq("a funded one is short of nothing", ok({ free: 60 }).shortfall, 0);
+  near("part-funded asks only for the rest", ok({ free: 20 }).shortfall, 30.63, 0.001);
+  eq("what it needs doesn't move with the price", ok({ quote: { bid: 98_990, ask: 99_000, mark: 98_995 } }).need, p.need);
+  near("a 5x long is liquidated about 19% down", p.liquidation, 81_047, 5);
+  const sh = ok({ side: "short" });
+  near("a 5x short about 18% up", sh.liquidation, 118_456, 5);
+  eq("a sell accepts at most 1% less", sh.limit, "98991");
+  eq("never past ATLAS's own limit", ok({ quote: { bid: 99_000, ask: 101_000, mark: 100_000 } }).limit, "101187");
+  refused("an offer far from the fair price", { quote: { bid: 99_000, ask: 102_000, mark: 100_000 } });
+  refused("nobody offering", { quote: { bid: 99_000, ask: 0, mark: 100_000 } });
+  refused("under the 10 USDT minimum", { margin: "2", leverage: 4 });
+  refused("no amount", { margin: "" });
+  refused("a zero amount", { margin: "0" });
+  refused("three decimals", { margin: "1.005" });
+  refused("too much leverage", { leverage: 11 });
+  refused("a market that only closes", { market: { ...BTC, mode: "REDUCE_ONLY" } });
+  eq("leverage stops at 10x", maxLeverage(BTC), 10);
+  eq("and at half of ATLAS's maximum", maxLeverage({ imrBps: 1000 }), 5);
+
+  const o = openOrder(ME, p);
+  check("fills whole or not at all", o.timeInForce === "fok" && o.order.type === "limit");
+  check("on its own margin only", o.margin.mode === "isolated" && o.margin.openingMargin === "50");
+  check("no fee added", o.builderFee === undefined);
+  check("it encodes", placeOrder(o).body.length > 0);
+  const c = closeOrder(ME, { marketId: BTC.marketId!, side: "short", size: "0.0025", entry: 1, pnl: 0, liquidation: 1, mode: "isolated", margin: 1 });
+  check("closing a short buys, reduce-only", c.side === "buy" && c.reduceOnly && c.timeInForce === "ioc");
+  check("it encodes too", placeOrder(c).body.length > 0);
+}
+
+function accounts() {
+  console.log("\nReading an account");
+  const bal = (assetId: number, available: string, place = "cross") =>
+    ({ place, asset: "x", assetId, total: available, available, held: "0" }) as AccountState["cross"]["balances"][0];
+  const state = {
+    asOf: 0, staked: [], terms: null, walletState: "active", stpLevel: "account",
+    cross: { balances: [bal(0, "5"), bal(1, "120.789")], positions: [] },
+    isolated: [
+      { marketId: 1, symbol: "A", balance: bal(1, "50", "isolated"), position: { marketId: 1, symbol: "A", size: "-0.5", marginMode: "isolated", isolatedMargin: "50" } },
+      { marketId: 2, symbol: "B", balance: bal(1, "7.5", "isolated"), position: { marketId: 2, symbol: "B", size: "0", marginMode: "isolated" } },
+      { marketId: 3, symbol: "C", balance: bal(1, "0", "isolated") },
+    ],
+    health: { availableToTrade: "100.5" },
+  } as unknown as AccountState;
+  const keys = (mode: string, scope = "FULL") =>
+    ({ walletAddress: ME, ownerAddress: ME.toLowerCase(), ownerKeyNonce: "4", keys: [{ instructionKey: ME.toLowerCase(), bindings: [{ accountAddress: ME.toLowerCase(), scope: `INSTRUCTION_KEY_SCOPE_${scope}`, nonceMode: mode, lastGaplessNonce: "9" }] }] }) as unknown as KeyList;
+  const a = readAccount(ME, state, keys("GAPLESS"));
+  eq("free is the smaller of cash and what may be used", a.freeText, "100.50");
+  eq("without that figure it is the cash, rounded down", readAccount(ME, { ...state, health: undefined }, null).freeText, "120.78");
+  check("a minus sign is a short", a.positions.length === 1 && a.positions[0].side === "short" && a.positions[0].size === "0.5");
+  eq("what isn't known isn't zero", a.positions[0].pnl, null);
+  eq("money left by a closed position", a.leftover[2], "7.5");
+  eq("an emptied pool is forgotten", a.pools.join(), "1,2");
+  check("a bound wallet needs nothing more", !needsEnabling(a) && a.key!.last === BigInt(9));
+  check("a close-only permission isn't enough", needsEnabling(readAccount(ME, state, keys("GAPLESS", "REDUCE_ONLY"))));
+  check("nor is a pending account", needsEnabling(readAccount(ME, { ...state, walletState: "pending" }, null)));
+}
+
+const DEPOSIT = new ethers.Interface(["function depositErc20(address,address,uint256,bytes32)"]);
+const USDC = FUNDING_ASSETS[1];
+const ID = "0x" + "ab".repeat(32);
+type Any = Record<string, any>;
+function relayIn(usdt: string, pay: string): { req: FundingRequest; q: Any } {
+  const req: FundingRequest = { direction: "in", user: ME, asset: USDC, usdt };
+  return {
+    req,
+    q: {
+      steps: [
+        { id: "approve", items: [{}], requestId: ID },
+        { id: "deposit", requestId: ID, items: [{ data: { chainId: 8453, to: RELAY_DEPOSITORY, value: "0", data: DEPOSIT.encodeFunctionData("depositErc20", [ME, USDC.address, pay, ID]) } }] },
+      ],
+      details: {
+        sender: ME, recipient: ME.toLowerCase(),
+        currencyIn: { amount: pay, currency: { chainId: 8453, address: USDC.address } },
+        currencyOut: { amount: "5000000000", minimumAmount: "5000000000", currency: { chainId: 33003, address: "1" } },
+      },
+    },
+  };
+}
+function relayOut(): { req: FundingRequest; q: Any } {
+  return {
+    req: { direction: "out", user: ME, asset: USDC, usdt: "10" },
+    q: {
+      steps: [{ id: "deposit", requestId: ID, items: [{ data: { atlasRawTransfer: { fromAccountAddress: ME, toAccountAddress: RELAY_ATLAS_ACCOUNT, assetId: 1, assetDecimals: 8, amount: "1000000000", memo: "0x" + "00".repeat(64) } } }] }],
+      details: {
+        sender: ME, recipient: ME,
+        currencyIn: { amount: "1000000000", currency: { chainId: 33003, address: "1" } },
+        currencyOut: { amount: "9950000", minimumAmount: "9750000", currency: { chainId: 8453, address: USDC.address } },
+      },
+    },
+  };
+}
+
+function money() {
+  console.log("\nWhat a Relay quote may make a wallet do");
+  const good = relayIn("50.00", "50120000");
+  const t = checkTopUp(good.req, good.q);
+  check("a matching quote passes", t.pay === BigInt(50120000) && t.payText === "50.12" && t.to === RELAY_DEPOSITORY);
+  const bad = (name: string, change: (q: Any) => void) => {
+    const x = relayIn("50.00", "50120000");
+    change(x.q);
+    throws(name, () => checkTopUp(x.req, x.q));
+  };
+  const call = (...a: unknown[]) => (q: Any) => (q.steps[1].items[0].data.data = DEPOSIT.encodeFunctionData("depositErc20", a));
+  const stranger = "0x" + "11".repeat(20);
+  bad("another recipient", (q) => (q.details.recipient = stranger));
+  bad("another contract", (q) => (q.steps[1].items[0].data.to = stranger));
+  bad("another chain", (q) => (q.steps[1].items[0].data.chainId = 1));
+  bad("native money attached", (q) => (q.steps[1].items[0].data.value = "1"));
+  bad("more than quoted in the call", call(ME, USDC.address, "99000000", ID));
+  bad("another token in the call", call(ME, stranger, "50120000", ID));
+  bad("refunds to someone else", call(stranger, USDC.address, "50120000", ID));
+  bad("a call we don't know", (q) => (q.steps[1].items[0].data.data = "0xa9059cbb"));
+  bad("an extra step", (q) => q.steps.unshift({ id: "swap", items: [{}] }));
+  bad("less arriving than asked", (q) => (q.details.currencyOut.minimumAmount = "4900000000"));
+  bad("nothing at all", (q) => (q.details = undefined));
+  const dear = relayIn("50.00", "55000000");
+  throws("a price 10% too high", () => checkTopUp(dear.req, dear.q));
+
+  const out = relayOut();
+  eq("a withdrawal passes", checkWithdrawal(out.req, out.q).receiveText, "9.95");
+  const badOut = (name: string, change: (t: Any, q: Any) => void) => {
+    const x = relayOut();
+    change(x.q.steps[0].items[0].data.atlasRawTransfer, x.q);
+    throws(name, () => checkWithdrawal(x.req, x.q));
+  };
+  badOut("sent to another ATLAS account", (x) => (x.toAccountAddress = stranger));
+  badOut("a larger amount", (x) => (x.amount = "2000000000"));
+  badOut("another coin", (x) => (x.assetId = 0));
+  badOut("a short memo", (x) => (x.memo = "0x00"));
+  badOut("paid out to a stranger", (_x, q) => (q.details.recipient = stranger));
+  throws("under the minimum", () => quoteBody({ ...out.req, usdt: "0.99" }));
+  check("the request always names the same wallet twice", quoteBody(good.req).recipient === ME && quoteBody(good.req).user === ME);
+  check("only known words end a transfer", relayStatus("success") === "done" && relayStatus("refund") === "failed" && relayStatus("new-word") === "moving");
+}
+
+async function signing() {
+  console.log("\nSigning through the app's wallet library");
+  const command = cancelAllOrders({ account: ME, clientOrderId: "0x" + "00".repeat(16), market: { kind: "perp", id: 1 } });
+  const build = (nonce: Parameters<typeof buildTransaction>[0]["nonce"]) =>
+    buildTransaction({ atlasChainId: ATLAS_MAINNET.chainId, domainChainId: 5042, signer: ME, nonce, command });
+  const client = createThirdwebClient({ clientId: "test" });
+  const viaApp = ethers6Adapter.signer.toEthers({
+    client,
+    chain: defineChain(5042),
+    account: privateKeyToAccount({ client, privateKey: KEY }),
+  }) as unknown as ethers.Signer;
+  for (const nonce of [{ value: 1, expiresAt: 1_900_000_000 }, { timestamp: BigInt("469555114762567680") }]) {
+    const plain = await signAtlas(W, build(nonce));
+    const app = await signAtlas(viaApp, build(nonce)).catch((e) => ({ raw: String(e.message) }));
+    eq("the same bytes as a plain signer", app.raw, plain.raw);
+  }
+  const typed = build({ timestamp: BigInt(1) }).typed;
+  eq(
+    "the timestamp form's published type",
+    ethers.TypedDataEncoder.from(typed.types).encodeType("AtlasTransaction"),
+    "AtlasTransaction(uint8 txType,bytes1 sigSuite,Transaction_Increasing_Perp transaction)CancelAllOrders_Perp(address account,bytes16 clientOrderId,MarketId_Perp marketId)MarketId_Perp(bool Perp,uint32 value)Nonce_Increasing(bool Increasing,uint64 time_stamp_nonce)Transaction_Increasing_Perp(uint32 chainId,address authority,address signer,Nonce_Increasing nonce,bytes2 selector,CancelAllOrders_Perp command)",
+  );
+  const raw = (await signAtlas(W, build({ timestamp: BigInt("469555114762567680") }))).raw;
+  eq("its bytes: a 01 tag and one number", raw.slice(2 + 92, 2 + 92 + 18), "01" + BigInt("469555114762567680").toString(16).padStart(16, "0"));
+  const n = nextTimestampNonce(1791210612345);
+  eq("the documented nonce", n, BigInt("469555114762567680"));
+  eq("and the next in the same millisecond", nextTimestampNonce(1791210612345, n), BigInt("469555114762567936"));
+}
+
+async function sending() {
+  console.log("\nWhen ATLAS doesn't answer");
+  const signed = { raw: "0xabcd", digest: "0x" + "cd".repeat(32) };
+  const run = async (script: Record<string, unknown[]>) => {
+    let clock = 0;
+    const sent: string[] = [];
+    const client = atlasClient({
+      fetch: (async (_u: string, init: RequestInit) => {
+        const { method, params } = JSON.parse(init.body as string);
+        if (method.startsWith("atlas.send")) sent.push(params[0]);
+        const list = script[method] ?? [];
+        const next = list.length > 1 ? list.shift() : list[0];
+        if (next === undefined || next === "lost") throw new Error("timeout");
+        return new Response(JSON.stringify(next));
+      }) as unknown as typeof fetch,
+    });
+    const o = { until: 20_000, now: () => clock, sleep: async (ms: number) => void (clock += ms) };
+    return { client, o, sent };
+  };
+  const SEND = "atlas.sendRawTransaction";
+  const err = (code: number) => ({ error: { code, message: "x" } });
+  const go = async (script: Record<string, unknown[]>) => {
+    const x = await run(script);
+    return { r: await sendCommand(x.client, ME, signed, x.o), sent: x.sent };
+  };
+  const none = { "atlas.getTransactionReceipt": [{ result: null }], "atlas.getTransactions": [{ result: { rows: [], nextCursor: null } }] };
+  const row = (o: Any) => ({ "atlas.getTransactions": [{ result: { rows: [{ txId: signed.digest, result: null, error: null, ...o }], nextCursor: null } }] });
+
+  let x = await go({ [SEND]: [{ result: { type: "a" } }] });
+  check("an answer is taken as is", x.r.status === "applied" && x.sent.length === 1);
+  x = await go({ [SEND]: [err(61)] });
+  check("a refusal is final and sent once", x.r.status === "refused" && x.sent.length === 1);
+  x = await go({ ...none, [SEND]: ["lost"], ...row({ result: { type: "placeOrderAccepted" } }) });
+  check("a lost answer is looked up, not sent again", x.r.status === "applied" && x.sent.length === 1);
+  x = await go({ ...none, [SEND]: ["lost"], ...row({ error: { code: 61, message: "x" } }) });
+  check("a recorded refusal is a refusal", x.r.status === "refused");
+  x = await go({ ...none, [SEND]: ["lost", { result: { type: "b" } }] });
+  check("with no record the same bytes go again", x.r.status === "applied" && x.sent.length === 2 && x.sent[0] === x.sent[1]);
+  x = await go({ ...none, [SEND]: ["lost", err(290)], "atlas.getTransactionReceipt": [{ result: null }, { result: { status: "committed" } }] });
+  check("a used number on the resend isn't a refusal", x.r.status === "applied");
+  x = await go({ ...none, [SEND]: ["lost"] });
+  check("still nothing: it says so and stops", x.r.status === "unknown" && x.sent.length < 15);
+  x = await go({ [SEND]: [err(-20001), { result: { type: "c" } }] });
+  check("told to slow down, it waits and resends", x.r.status === "applied" && x.sent.length === 2);
+
+  const e = await run({ "atlas.sendWalletReadyRequest": ["lost", { result: { type: "enableTradingApplied" } }] });
+  check("Enable Trading is simply repeated", (await sendEnable(e.client, "0x00", [], e.o)).status === "applied");
+}
+
+async function terms() {
+  console.log("\nThe terms");
+  const text = new TextEncoder().encode("# Terms");
+  const hash = ethers.keccak256(text);
+  const client = (contentHash: string, documentUrl = "https://docs.atlas.layerzero.network/terms/1.md") =>
+    atlasClient({
+      fetch: (async () => new Response(JSON.stringify({ result: [{ terms: { id: "t", version: "1", contentHash }, effectiveAt: 0, documentUrl }] }))) as unknown as typeof fetch,
+    });
+  const get = async () => text.buffer as ArrayBuffer;
+  const t = await loadTerms(client(hash), get);
+  eq("the text matches its hash", t.text, "# Terms");
+  eq("the accepted line", enableStatements(t)[0].value, `t@1 ${hash}`);
+  const no = async (name: string, c: ReturnType<typeof atlasClient>) =>
+    check(name, await loadTerms(c, get).then(() => false, () => true));
+  await no("changed text is refused", client("0x" + "00".repeat(32)));
+  await no("another site is refused", client(hash, "https://example.com/terms.md"));
+}
+
+async function main() {
+  orders();
+  accounts();
+  money();
+  await signing();
+  await sending();
+  await terms();
+  console.log(`\n${pass} passed, ${fail} failed\n`);
+  process.exit(fail > 0 ? 1 : 0);
+}
+main();

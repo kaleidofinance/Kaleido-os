@@ -61,6 +61,20 @@ export interface GaplessNonce {
   value: bigint | number;
   expiresAt: number;
 }
+/** A timestamp nonce: the time of signing packed into a u64. See `nextTimestampNonce`. */
+export interface IncreasingNonce {
+  timestamp: bigint;
+}
+
+/**
+ * The next nonce for a timestamp slot, on channel 0. ATLAS drops the request once
+ * its time is 60 seconds old, so take one just before asking for the signature.
+ */
+export function nextTimestampNonce(nowMs: number, last = BigInt(0)): bigint {
+  const now = BigInt(Math.floor(nowMs)) << BigInt(18);
+  const after = last + BigInt(256);
+  return now > after ? now : after;
+}
 
 export interface TransactionInput {
   /** The ATLAS chain ID, from config or `atlas.getVersion`. */
@@ -70,7 +84,7 @@ export interface TransactionInput {
   signer: string;
   /** Defaults to the account the command names. For an owner command on a sub-account, pass Main. */
   authority?: string;
-  nonce: GaplessNonce;
+  nonce: GaplessNonce | IncreasingNonce;
   command: EncodedCommand;
 }
 
@@ -95,8 +109,31 @@ export function buildTransaction(t: TransactionInput): Unsigned {
   const { command: c } = t;
   const authority = t.authority ?? c.account;
   const suffix = c.variants.map((v) => `_${v}`).join("");
-  const txType = `Transaction_Gapless${suffix}`;
-  const nonce = BigInt(t.nonce.value);
+  const mode = "timestamp" in t.nonce ? "Increasing" : "Gapless";
+  const txType = `Transaction_${mode}${suffix}`;
+  const nonce =
+    "timestamp" in t.nonce
+      ? {
+          fields: [
+            { type: "bool", name: "Increasing" },
+            { type: "uint64", name: "time_stamp_nonce" },
+          ],
+          value: { Increasing: true, time_stamp_nonce: t.nonce.timestamp } as Record<string, unknown>,
+          bytes: "01" + uint(t.nonce.timestamp, 8),
+        }
+      : {
+          fields: [
+            { type: "bool", name: "Gapless" },
+            { type: "uint64", name: "gapless_nonce" },
+            { type: "uint64", name: "expires_at" },
+          ],
+          value: {
+            Gapless: true,
+            gapless_nonce: BigInt(t.nonce.value),
+            expires_at: BigInt(t.nonce.expiresAt),
+          } as Record<string, unknown>,
+          bytes: "00" + uint(t.nonce.value, 8) + uint(t.nonce.expiresAt, 8),
+        };
   const types: Types = {
     AtlasTransaction: [
       { type: "uint8", name: "txType" },
@@ -107,15 +144,11 @@ export function buildTransaction(t: TransactionInput): Unsigned {
       { type: "uint32", name: "chainId" },
       { type: "address", name: "authority" },
       { type: "address", name: "signer" },
-      { type: "Nonce_Gapless", name: "nonce" },
+      { type: `Nonce_${mode}`, name: "nonce" },
       { type: "bytes2", name: "selector" },
       { type: c.name + suffix, name: "command" },
     ],
-    Nonce_Gapless: [
-      { type: "bool", name: "Gapless" },
-      { type: "uint64", name: "gapless_nonce" },
-      { type: "uint64", name: "expires_at" },
-    ],
+    [`Nonce_${mode}`]: nonce.fields,
     ...c.types,
   };
   const typed: TypedPayload = {
@@ -128,7 +161,7 @@ export function buildTransaction(t: TransactionInput): Unsigned {
         chainId: t.atlasChainId,
         authority,
         signer: t.signer,
-        nonce: { Gapless: true, gapless_nonce: nonce, expires_at: BigInt(t.nonce.expiresAt) },
+        nonce: nonce.value,
         selector: c.selector,
         command: c.value,
       },
@@ -140,9 +173,7 @@ export function buildTransaction(t: TransactionInput): Unsigned {
     uint(t.atlasChainId, 4) +
     address(authority) +
     address(t.signer) +
-    "00" +
-    uint(nonce, 8) +
-    uint(t.nonce.expiresAt, 8) +
+    nonce.bytes +
     c.selector.slice(2) +
     c.body;
   return sealed(typed, head, t.domainChainId, t.signer);
@@ -259,8 +290,11 @@ export async function signAtlas(
   unsigned: Unsigned,
 ): Promise<{ raw: string; digest: string }> {
   const { domain, types, value } = unsigned.typed;
+  /* The salt goes as bytes. thirdweb's signer runs it through toHex, which would
+     turn a hex string into the hex of its own characters and sign the wrong thing. */
+  const salted = { ...domain, salt: ethers.getBytes(domain.salt) };
   return {
-    raw: unsigned.seal(await signer.signTypedData(domain, types, value)),
+    raw: unsigned.seal(await signer.signTypedData(salted, types, value)),
     digest: unsigned.digest,
   };
 }
