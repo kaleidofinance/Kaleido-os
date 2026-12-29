@@ -28,7 +28,7 @@ const tone = (v: string | undefined) =>
 export default function PerpsMarkets() {
   const [market, setMarket] = useState(PERP_MARKETS[0]);
   const [interval, setInterval] = useState<Interval>("15m");
-  const [mobileView, setMobileView] = useState<"book" | "trades">("book");
+  const [sideView, setSideView] = useState<"book" | "trades">("book");
   const status = useFeedStatus();
   const tickers = useAtlasTickers();
   const detail = useAtlasDetail(market.id);
@@ -137,15 +137,15 @@ export default function PerpsMarkets() {
           </div>
         </section>
 
-        <aside className={s.side} data-view={mobileView}>
+        <aside className={s.side} data-view={sideView}>
           <div className={s.switch} role="group" aria-label="Show">
             {(["book", "trades"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
-                className={`${s.iv} ${v === mobileView ? s.ivOn : ""}`}
-                aria-pressed={v === mobileView}
-                onClick={() => setMobileView(v)}
+                className={`${s.iv} ${v === sideView ? s.ivOn : ""}`}
+                aria-pressed={v === sideView}
+                onClick={() => setSideView(v)}
               >
                 {v === "book" ? "Order book" : "Trades"}
               </button>
@@ -163,13 +163,13 @@ export default function PerpsMarkets() {
               <p className={s.note}>No open orders.</p>
             ) : (
               <>
-                {/* Worst ask at the top, so the best prices meet at the spread. */}
-                {rows([...book.asks].reverse(), s.ask)}
+                {/* Drawn upwards from the spread, so the best prices meet there. */}
+                <div className={`${s.levels} ${s.up}`}>{rows(book.asks, s.ask)}</div>
                 <div className={s.spread}>
                   <span>Spread</span>
                   <span className={s.num}>{price(book.spread, market.decimals)}</span>
                 </div>
-                {rows(book.bids, s.bid)}
+                <div className={s.levels}>{rows(book.bids, s.bid)}</div>
               </>
             )}
           </section>
