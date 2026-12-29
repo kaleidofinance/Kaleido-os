@@ -1,0 +1,389 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  useAtlasAccount,
+  useAtlasMarkets,
+  useAtlasTerms,
+  useWalletFunds,
+} from "@/hooks/atlas/useAtlasAccount";
+import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
+import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
+import { price, type PerpMarket } from "@/lib/atlas/marketData";
+import { maxLeverage, needsEnabling, planOpen, type Quote } from "@/lib/atlas/trade";
+import WithdrawForm from "./WithdrawForm";
+import s from "../ticket.module.css";
+
+export const usd = (n: number) =>
+  n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Digits and one dot, at most two decimals; anything else keeps the old text. */
+export const amountInput = (next: string, old: string) =>
+  /^\d{0,8}(\.\d{0,2})?$/.test(next) ? next : old;
+
+export default function TradeTicket({
+  market,
+  quote,
+  live,
+}: {
+  market: PerpMarket;
+  quote: Quote | null;
+  live: boolean;
+}) {
+  const trading = useAtlasTrading();
+  const { address, step, move } = trading;
+  const { data: account, isError: accountError } = useAtlasAccount(address);
+  const { data: markets } = useAtlasMarkets();
+  const { data: wallet } = useWalletFunds(address);
+  const [view, setView] = useState<"trade" | "withdraw">("trade");
+  const [side, setSide] = useState<"long" | "short">("long");
+  const [margin, setMargin] = useState("");
+  const [wanted, setLeverage] = useState(2);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [note, setNote] = useState<Outcome | null>(null);
+
+  const info = markets?.[market.id];
+  const top = info ? maxLeverage(info) : 10;
+  const leverage = Math.min(wanted, top);
+  const position = account?.positions.find((p) => p.marketId === market.id);
+  const leftover = account?.leftover[market.id];
+  const enabling = !!account && needsEnabling(account);
+  const terms = useAtlasTerms(enabling);
+
+  const plan = useMemo(
+    () =>
+      info && quote && account
+        ? planOpen({ market: info, side, margin: margin.replace(/\.$/, ""), leverage, quote, free: account.free })
+        : null,
+    [info, quote, account, side, margin, leverage],
+  );
+  const ready = plan && !("problem" in plan) ? plan : null;
+
+  /* ---- what the wallet has to add ---- */
+  const adding = ready && ready.shortfall > 0 ? Math.max(ready.shortfall, MIN_MOVE) : 0;
+  const funds = wallet?.funds ?? [];
+  const covers = funds.filter((f) => f.amount >= adding * 1.01);
+  const fund =
+    funds.find((f) => f.key === picked) ??
+    covers.find((f) => f.asset.chainId === trading.chainId) ??
+    covers[0] ??
+    [...funds].sort((a, b) => b.amount - a.amount)[0];
+  const enough = !!fund && fund.amount >= adding;
+
+  const topUp = useTopUp(address, fund?.asset ?? null, adding && enough && !step && !move ? adding.toFixed(2) : null);
+
+  useEffect(() => setNote(null), [market.id, view]);
+
+  const act = async (work: Promise<Outcome>) => {
+    setNote(null);
+    const out = await work;
+    setNote(out);
+    return out.ok;
+  };
+
+  const verb = side === "long" ? "Go long" : "Go short";
+  const problem = !account
+    ? accountError
+      ? "ATLAS isn't answering. Trying again…"
+      : null
+    : account.state === "exit_only"
+      ? "ATLAS has limited this wallet to closing positions and withdrawing."
+      : adding && move
+        ? "Money is still moving. Wait for it to land first."
+        : adding && wallet && !enough
+          ? `You need ${usd(adding)} more USDT. ${
+              wallet.unread.length
+                ? `We couldn't read your balance on ${wallet.unread.join(" and ")}.`
+                : "Add USDC or USDT to your wallet on Arc, Base, BNB Chain or Ethereum."
+            }`
+          : margin && plan && "problem" in plan
+            ? plan.problem
+            : topUp.error;
+  const label = step
+    ? step
+    : !margin || !ready
+      ? "Enter an amount"
+      : enabling && !agreed && (!adding || enough) && terms.data
+        ? "Accept the terms to continue"
+      : adding
+        ? `Add $${usd(adding)} and ${verb.toLowerCase()}`
+        : verb;
+  const blocked =
+    !!step ||
+    !live ||
+    !ready ||
+    !info ||
+    !account ||
+    account.state === "exit_only" ||
+    (adding > 0 && (!enough || !!move || !topUp.quoted)) ||
+    (enabling && (!agreed || !terms.data));
+
+  if (view === "withdraw")
+    return (
+      <WithdrawForm
+        trading={trading}
+        free={account?.free ?? 0}
+        enabled={!!account && account.state !== "none" && account.state !== "pending"}
+        onBack={() => setView("trade")}
+      />
+    );
+
+  return (
+    <section className={s.ticket} aria-label={`Trade ${market.base}`}>
+      <div className={s.body}>
+        <div className={s.balance}>
+          <span>ATLAS balance</span>
+          <span className={s.num}>{account ? `${account.freeText} USDT` : "—"}</span>
+          <button
+            type="button"
+            className={s.link}
+            disabled={!account || account.free < MIN_MOVE || !!step}
+            onClick={() => setView("withdraw")}
+          >
+            Withdraw
+          </button>
+        </div>
+
+        {move && !step && (
+          <p className={s.info} role="status">
+            {move.label} is on its way.
+          </p>
+        )}
+
+        {position ? (
+          <div className={s.position}>
+            <div className={s.positionHead}>
+              <span className={position.side === "long" ? s.pos : s.neg}>
+                {position.side === "long" ? "Long" : "Short"} {Number(position.size)} {market.base}
+              </span>
+              <span className={`${s.num} ${(position.pnl ?? 0) < 0 ? s.neg : s.pos}`}>
+                {position.pnl === null ? "—" : `${position.pnl < 0 ? "−" : "+"}$${usd(Math.abs(position.pnl))}`}
+              </span>
+            </div>
+            <dl className={s.lines}>
+              <Line label="Entry price" value={price(position.entry, market.decimals)} />
+              <Line label="Liquidation price" value={price(position.liquidation, market.decimals)} />
+              <Line label="Your margin" value={position.margin === null ? "Shared" : `$${usd(position.margin)}`} />
+            </dl>
+          </div>
+        ) : leftover ? (
+          <div className={s.position}>
+            <p className={s.text}>
+              {usd(Number(leftover))} USDT from your last {market.base} position is still set aside. Move it
+              back to open a new one.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className={s.sides} role="group" aria-label="Direction">
+              {(["long", "short"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  data-side={v}
+                  aria-pressed={side === v}
+                  disabled={!!step}
+                  onClick={() => setSide(v)}
+                >
+                  {v === "long" ? "Long" : "Short"}
+                </button>
+              ))}
+            </div>
+
+            <label className={s.field}>
+              <span>You put in</span>
+              <span className={s.input}>
+                <input
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={margin}
+                  disabled={!!step}
+                  onChange={(e) => setMargin(amountInput(e.target.value.replace(",", "."), margin))}
+                />
+                <span>USDT</span>
+              </span>
+            </label>
+
+            <label className={s.field}>
+              <span className={s.split}>
+                <span>Leverage</span>
+                <span className={s.num}>{leverage}x</span>
+              </span>
+              <input
+                type="range"
+                min={1}
+                max={top}
+                step={1}
+                value={leverage}
+                disabled={!!step}
+                onChange={(e) => setLeverage(Number(e.target.value))}
+              />
+            </label>
+
+            <dl className={s.lines}>
+              <Line label="Position size" value={ready ? `$${usd(ready.notional)}` : "—"} />
+              <Line
+                label="Worst price"
+                value={ready ? price(ready.limit, market.decimals) : "—"}
+                title="If the order can't fill at this price or better, nothing is opened."
+              />
+              <Line
+                label="Liquidation, about"
+                value={ready ? price(ready.liquidation, market.decimals) : "—"}
+                title="Around this price you would lose what you put in. Nothing else in your account is at risk."
+              />
+              <Line label="Opening fee, up to" value={ready ? `$${usd(Math.max(0.01, ready.fee))}` : "—"} />
+            </dl>
+          </>
+        )}
+      </div>
+
+      <div className={s.foot}>
+        {!position && !leftover && (
+          <>
+            {adding > 0 && (
+              <div className={s.source}>
+                <label className={s.split}>
+                  <span>From wallet</span>
+                  <select
+                    value={fund?.key ?? ""}
+                    disabled={!!step || funds.length === 0}
+                    onChange={(e) => setPicked(e.target.value)}
+                  >
+                    {funds.length === 0 && <option value="">{wallet ? "No USDC or USDT" : "Reading…"}</option>}
+                    {funds.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.asset.symbol} on {f.asset.chain} ({usd(f.amount)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {topUp.quoted && (
+                  <div className={s.split}>
+                    <span>You pay</span>
+                    <span className={s.num}>
+                      {topUp.quoted.topUp.payText} {topUp.quoted.topUp.asset.symbol}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {enabling && (!adding || enough) && (
+              <div className={s.terms}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    disabled={!terms.data || !!step}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                  />
+                  <span>
+                    I accept the ATLAS Terms of Use. This also links my ATLAS account to Kaleido
+                    permanently. Kaleido adds no fee.
+                  </span>
+                </label>
+                {terms.data ? (
+                  <details>
+                    <summary>Read the terms</summary>
+                    <pre>{terms.data.text}</pre>
+                  </details>
+                ) : (
+                  <p className={s.text}>{terms.isError ? "The terms couldn't be loaded or checked." : "Loading the terms…"}</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {note ? (
+          <p className={note.ok ? s.good : s.bad} role="status">
+            {note.text}
+          </p>
+        ) : (
+          problem && !step && !position && !leftover && <p className={s.bad}>{problem}</p>
+        )}
+        {position ? (
+          <button
+            type="button"
+            className={s.cta}
+            disabled={!!step}
+            onClick={() => act(trading.close(position, market.base))}
+          >
+            {step ?? `Close ${market.base} position`}
+          </button>
+        ) : leftover ? (
+          <button type="button" className={s.cta} disabled={!!step} onClick={() => act(trading.collect(market.id))}>
+            {step ?? "Move it back"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={s.cta}
+            disabled={blocked}
+            onClick={async () => {
+              if (!ready || !info) return;
+              const ok = await act(
+                trading.open({
+                  market: info,
+                  shown: ready,
+                  fund: adding ? (fund?.asset ?? null) : null,
+                  quoted: topUp.quoted,
+                  terms: agreed ? (terms.data ?? null) : null,
+                }),
+              );
+              if (ok) setMargin("");
+            }}
+          >
+            {label}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The price of a top-up, asked once the amount settles. Relay limits how often it
+ * can be asked, so a figure that only drifts by cents keeps the answer it has;
+ * `open` asks again if the amount or the answer has gone stale by then.
+ */
+function useTopUp(user: string | undefined, asset: FundingRequest["asset"] | null, usdt: string | null) {
+  const [state, setState] = useState<{
+    key: string;
+    quoted: { topUp: TopUp; at: number } | null;
+    error: string | null;
+  }>({ key: "", quoted: null, error: null });
+  const near = state.quoted && usdt && Math.abs(Number(state.quoted.topUp.usdt) / Number(usdt) - 1) < 0.01;
+  const key =
+    user && asset && usdt
+      ? `${user}:${asset.chainId}:${asset.address}:${near ? state.quoted!.topUp.usdt : usdt}`
+      : "";
+  useEffect(() => {
+    if (!key || key === state.key || !user || !asset || !usdt) return;
+    let stop = false;
+    const timer = setTimeout(async () => {
+      const ask: FundingRequest = { direction: "in", user, asset, usdt };
+      try {
+        const topUp = checkTopUp(ask, await fetchFunding(ask));
+        if (!stop) setState({ key, quoted: { topUp, at: Date.now() }, error: null });
+      } catch (e) {
+        if (!stop) setState({ key, quoted: null, error: (e as Error).message });
+      }
+    }, 900);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [key, state.key, user, asset, usdt]);
+  return key && key === state.key ? state : { quoted: null, error: null };
+}
+
+export function Line({ label, value, title }: { label: string; value: string; title?: string }) {
+  return (
+    <div className={s.split} title={title}>
+      <dt>{label}</dt>
+      <dd className={s.num}>{value}</dd>
+    </div>
+  );
+}

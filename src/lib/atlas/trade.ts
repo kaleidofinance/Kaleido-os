@@ -1,0 +1,286 @@
+import type { AccountState, KeyList, SymbolInfo } from "./api.generated";
+import type { AtlasError } from "./client";
+import { marketFromId, newClientOrderId, type PlaceOrder } from "./commands";
+
+/**
+ * What an ATLAS account can do and what an order would do to it, as plain
+ * calculations. The form and Luca both use these, so they cannot disagree.
+ *
+ * Every position opens on isolated margin: it can lose what was put into it and
+ * nothing else in the account.
+ */
+
+/* ------------------------------------------------------------- the account -- */
+
+export interface OpenPosition {
+  marketId: number;
+  side: "long" | "short";
+  /** Always positive, as ATLAS spells it. */
+  size: string;
+  entry: number | null;
+  pnl: number | null;
+  liquidation: number | null;
+  mode: "cross" | "isolated";
+  margin: number | null;
+}
+export interface Account {
+  /** `none`: ATLAS has never seen this address. `pending`: funded, not enabled. */
+  state: "none" | "pending" | "active" | "exit_only";
+  /** USDT that can open a position or be withdrawn. */
+  free: number;
+  freeText: string;
+  positions: OpenPosition[];
+  /** USDT left behind by closed positions, by market. */
+  leftover: Record<number, string>;
+  /** Markets where a separate margin pool holds something, open or not. */
+  pools: number[];
+  owner: boolean;
+  /** The wallet's own permission to trade, or null when it has none. */
+  key: { mode: "gapless" | "increasing"; full: boolean; last: bigint } | null;
+  ownerNonce: bigint;
+}
+
+export const NO_ACCOUNT: Account = {
+  state: "none",
+  free: 0,
+  freeText: "0",
+  positions: [],
+  leftover: {},
+  pools: [],
+  owner: true,
+  key: null,
+  ownerNonce: BigInt(0),
+};
+
+const USDT_ID = 1;
+const num = (v: string | undefined | null) => (v === undefined || v === null ? null : Number(v));
+/** Down to a cent, so a figure never promises more than there is. */
+export const floorCents = (n: number) => Math.max(0, Math.floor(n * 100 + 1e-7) / 100);
+export const ceilCents = (n: number) => Math.ceil(n * 100 - 1e-7) / 100;
+
+export function readAccount(wallet: string, s: AccountState, k: KeyList | null): Account {
+  const me = wallet.toLowerCase();
+  const cash = Number(s.cross.balances.find((b) => b.assetId === USDT_ID)?.available ?? 0);
+  /* A loss elsewhere can make less of the cash usable than its balance says. */
+  const free = floorCents(
+    s.health ? Math.min(cash, Number(s.health.availableToTrade)) : cash,
+  );
+  const live = [
+    ...s.cross.positions,
+    ...s.isolated.flatMap((u) => (u.position ? [u.position] : [])),
+  ].filter((p) => Number(p.size) !== 0);
+  const open = new Set(live.map((p) => p.marketId));
+  const binding = k?.keys
+    .find((key) => key.instructionKey.toLowerCase() === me)
+    ?.bindings.find((b) => b.accountAddress.toLowerCase() === me);
+  return {
+    state: s.walletState,
+    free,
+    freeText: free.toFixed(2),
+    positions: live.map((p) => ({
+      marketId: p.marketId,
+      side: p.size.startsWith("-") ? "short" : "long",
+      size: p.size.replace(/^-/, ""),
+      entry: num(p.entryPrice),
+      pnl: num(p.unrealizedPnl),
+      /* ATLAS documents one name and its published types another. */
+      liquidation: num(p.liquidationPrice ?? (p as { estLiquidationPrice?: string }).estLiquidationPrice),
+      mode: p.marginMode,
+      margin: num(p.isolatedMargin),
+    })),
+    leftover: Object.fromEntries(
+      s.isolated
+        .filter((u) => !open.has(u.marketId) && Number(u.balance.total) > 0)
+        .map((u) => [u.marketId, u.balance.total]),
+    ),
+    pools: s.isolated
+      .filter((u) => open.has(u.marketId) || Number(u.balance.total) !== 0)
+      .map((u) => u.marketId),
+    owner: !k || k.ownerAddress?.toLowerCase() === me,
+    key: binding
+      ? {
+          mode: binding.nonceMode === "GAPLESS" ? "gapless" : "increasing",
+          full: binding.scope === "INSTRUCTION_KEY_SCOPE_FULL",
+          last: BigInt(binding.lastGaplessNonce ?? 0),
+        }
+      : null,
+    ownerNonce: BigInt(k?.ownerKeyNonce ?? 0),
+  };
+}
+
+/** Whether the wallet still has to sign Enable Trading before its first order. */
+export const needsEnabling = (a: Account): boolean =>
+  a.state === "none" || a.state === "pending" || !a.key?.full;
+
+/* --------------------------------------------------------------- the order -- */
+
+/** ATLAS's base taker rate. Volume or staked ZRO can only lower it. */
+export const TAKER_FEE = 0.00045;
+/** How far past the best price an order may fill. */
+export const MAX_SLIPPAGE = 0.01;
+/**
+ * Kept free next to the margin, as a share of the position. ATLAS sets aside the
+ * fee to open, the fee to close and room for the largest builder fee (0.19%); the
+ * rest covers the price moving while the user signs.
+ */
+const RESERVE = 0.0025;
+/** Half of ATLAS's own maximum, and never above 10x. */
+export const maxLeverage = (m: Pick<SymbolInfo, "imrBps">): number =>
+  Math.max(1, Math.min(10, Math.floor(10_000 / (m.imrBps ?? 10_000) / 2)));
+
+export interface Quote {
+  bid: number;
+  ask: number;
+  mark: number;
+}
+export interface OpenRequest {
+  market: SymbolInfo;
+  side: "long" | "short";
+  /** USDT put behind the position. */
+  margin: string;
+  leverage: number;
+  quote: Quote;
+  free: number;
+}
+export interface OpenPlan {
+  marketId: number;
+  side: "long" | "short";
+  margin: string;
+  leverage: number;
+  size: string;
+  /** Best price now, and the worst this order accepts. */
+  price: number;
+  limit: string;
+  notional: number;
+  /** Opening fee, at most. */
+  fee: number;
+  liquidation: number;
+  need: number;
+  /** USDT that must come from the wallet first. Zero when the account covers it. */
+  shortfall: number;
+}
+
+const places = (step: string) => (step.includes(".") ? step.split(".")[1].replace(/0+$/, "").length : 0);
+function toStep(v: number, step: string, up: boolean): string {
+  const n = v / Number(step);
+  return ((up ? Math.ceil(n - 1e-9) : Math.floor(n + 1e-9)) * Number(step)).toFixed(places(step));
+}
+
+/** The order, or the sentence that says why there can't be one. */
+export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
+  const { market: m, quote: q } = r;
+  if (m.marketId === undefined) return { problem: "This market isn't available." };
+  if (m.status !== "ACTIVE" || m.mode !== "NORMAL")
+    return { problem: `${m.baseAsset} isn't taking new positions right now.` };
+  if (!/^\d+(\.\d{1,2})?$/.test(r.margin) || !(Number(r.margin) > 0))
+    return { problem: "Enter an amount." };
+  if (!Number.isInteger(r.leverage) || r.leverage < 1 || r.leverage > maxLeverage(m))
+    return { problem: "Choose a lower leverage." };
+  const long = r.side === "long";
+  const price = long ? q.ask : q.bid;
+  if (!(price > 0) || !(q.mark > 0)) return { problem: `Nobody is offering ${m.baseAsset} right now.` };
+
+  /* ATLAS refuses a price too far from its own fair price. Stay just inside. */
+  const collar = (m.aggressiveCollarBps / 10_000) * 0.95;
+  const bound = long
+    ? Math.min(price * (1 + MAX_SLIPPAGE), q.mark * (1 + collar))
+    : Math.max(price * (1 - MAX_SLIPPAGE), q.mark * (1 - collar));
+  if (long ? bound < price : bound > price)
+    return { problem: `The best ${m.baseAsset} price is too far from its fair price. Try again soon.` };
+
+  const margin = Number(r.margin);
+  const size = toStep((margin * r.leverage) / price, m.lotSize, false);
+  const notional = Number(size) * price;
+  /* Judged at the lower of the two prices, because ATLAS checks against its mark. */
+  const least = Number(m.minOrderNotional);
+  if (Number(size) < Number(m.minOrderSize) || Number(size) * Math.min(price, q.mark) < least * 1.01)
+    return { problem: `The smallest position is ${least} USDT. Add more or raise the leverage.` };
+  if (Number(size) > Number(m.maxOrderSize) || notional > Number(m.maxOrderNotional))
+    return { problem: "That is above the largest order this market takes." };
+
+  const tier = m.marginTiers?.find((t) => notional <= t.notional_cap_usd);
+  const maintenance = (tier?.mmr_bps ?? m.mmrBps ?? 0) / 10_000;
+  if ((tier?.imr_bps ?? m.imrBps ?? 0) / 10_000 > 1 / r.leverage)
+    return { problem: "A position this large needs lower leverage." };
+  const sign = long ? 1 : -1;
+  const liquidation = Math.max(
+    0,
+    (sign * notional - margin) /
+      (sign * Number(size) * (1 - sign * (maintenance + TAKER_FEE))),
+  );
+  /* From the amounts typed, not the price, so it holds still while money is moving. */
+  const need = ceilCents(margin * (1 + r.leverage * RESERVE));
+  return {
+    marketId: m.marketId,
+    side: r.side,
+    margin: r.margin,
+    leverage: r.leverage,
+    size,
+    price,
+    limit: toStep(bound, m.tickSize, !long),
+    notional,
+    fee: notional * TAKER_FEE,
+    liquidation,
+    need,
+    shortfall: need > r.free ? ceilCents(need - r.free) : 0,
+  };
+}
+
+/**
+ * Fills whole or not at all, so a miss leaves no part-filled position and no
+ * margin stranded in an empty pool.
+ */
+export const openOrder = (account: string, p: OpenPlan): PlaceOrder => ({
+  account,
+  market: marketFromId(p.marketId),
+  clientOrderId: newClientOrderId(),
+  side: p.side === "long" ? "buy" : "sell",
+  quantity: p.size,
+  order: { type: "limit", price: p.limit, postOnly: false },
+  timeInForce: "fok",
+  margin: { mode: "isolated", openingMargin: p.margin },
+  reduceOnly: false,
+});
+
+/**
+ * Getting out matters more than the last bit of price, so a close is a market
+ * order. ATLAS still bounds it by its own fair price.
+ */
+export const closeOrder = (account: string, p: OpenPosition): PlaceOrder => ({
+  account,
+  market: marketFromId(p.marketId),
+  clientOrderId: newClientOrderId(),
+  side: p.side === "long" ? "sell" : "buy",
+  quantity: p.size,
+  order: { type: "market" },
+  timeInForce: "ioc",
+  margin: { mode: p.mode },
+  reduceOnly: true,
+});
+
+/* ------------------------------------------------------------- the refusals -- */
+
+const REASONS: Record<number, string> = {
+  22: "The signature took too long and expired. Try again.",
+  23: "Your device's clock is wrong. Correct it and try again.",
+  30: "Trading isn't enabled for this wallet yet.",
+  50: "You have an order or position here in another margin mode. Close it first.",
+  54: "This position is being liquidated.",
+  55: "The price moved too far while you were signing. Try again.",
+  61: "There isn't enough free USDT for this position.",
+  62: "There isn't enough free USDT for this.",
+  132: "There isn't enough free USDT for this.",
+  157: "ATLAS has limited this wallet to closing positions and withdrawing.",
+  219: "ATLAS has limited this wallet to closing positions and withdrawing.",
+  288: "This position is already closed.",
+  290: "ATLAS hasn't caught up with your last action yet. Wait a few seconds and try again.",
+  302: "This market still holds margin from an earlier position. Move it back first.",
+  303: "That leverage is too high for this market.",
+  318: "That is above the largest position this market allows.",
+  [-20001]: "Too many requests. Wait a moment and try again.",
+  [-20015]: "ATLAS is busy. Try again in a moment.",
+};
+/** A sentence for a refusal. Every one of these means nothing changed. */
+export const refusal = (e: Pick<AtlasError, "code">): string =>
+  (e.code !== null && REASONS[e.code]) ||
+  `ATLAS refused this${e.code === null ? "" : ` (code ${e.code})`}. Nothing changed.`;

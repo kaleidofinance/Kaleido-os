@@ -79,6 +79,11 @@
   font-weight: var(--k-fw-med);
   margin-right: auto;
 }
+.held {
+  margin-left: 6px;
+  color: var(--k-t2);
+  font-weight: var(--k-fw-body);
+}
 
 /* ---- figures ---- */
 .stats {
@@ -126,7 +131,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 230px) minmax(250px, 290px);
   gap: var(--k-s2);
 }
 .chart,
@@ -366,5 +371,8 @@
   }
   .tape {
     max-height: 420px;
+  }
+  .side {
+    order: 1;
   }
 }
