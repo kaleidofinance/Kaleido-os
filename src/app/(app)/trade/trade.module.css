@@ -594,3 +594,9 @@
     gap: 8px;
   }
 }
+
+/* Perps is a screen of panels rather than one card: it takes all the height there
+   is, and scrolls inside itself once the panels stack. */
+.perpsStage {
+  flex: 1 1 0;
+}
