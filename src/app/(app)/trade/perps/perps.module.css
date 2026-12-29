@@ -1,0 +1,329 @@
+.gate {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--k-s4);
+  color: var(--k-t2);
+  font-size: var(--k-fs-sm);
+}
+.connect {
+  border: 0;
+  font: inherit;
+  font-weight: var(--k-fw-med);
+  padding: 10px 18px;
+  border-radius: var(--k-r-md);
+  background: var(--k-btn-solid);
+  color: var(--k-btn-solid-fg);
+  cursor: pointer;
+}
+.connect:hover {
+  background: var(--k-btn-solid-hover);
+}
+
+.screen {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--k-s2);
+  font-size: var(--k-fs-xs);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.pos {
+  color: var(--k-pos);
+}
+.neg {
+  color: var(--k-neg);
+}
+
+/* Without a connection these figures are the last ones heard, not current ones. */
+.screen[data-live="false"] :is(.num, .stat, .plot, .row, .spread) {
+  opacity: 0.45;
+}
+
+/* ---- market strip ---- */
+.markets {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--k-s2);
+}
+.market {
+  display: flex;
+  align-items: baseline;
+  gap: var(--k-s2);
+  min-width: 0;
+  padding: 10px 14px;
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-r-lg);
+  color: var(--k-t2);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--k-dur-fast) var(--k-ease);
+}
+.market:hover {
+  background: var(--k-hover);
+}
+.marketOn {
+  border-color: var(--k-brand);
+  color: var(--k-t1);
+}
+.base {
+  color: var(--k-t1);
+  font-weight: var(--k-fw-med);
+  margin-right: auto;
+}
+
+/* ---- figures ---- */
+.stats {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--k-s6);
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-r-lg);
+}
+.stat dt {
+  color: var(--k-t3);
+}
+.stat dd {
+  margin: 2px 0 0;
+  color: var(--k-t1);
+  font-size: var(--k-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.stat .strong {
+  font-weight: var(--k-fw-med);
+}
+.status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k-t2);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k-t3);
+}
+.dotLive {
+  background: var(--k-pos);
+}
+
+/* ---- chart, book, trades ---- */
+.panels {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--k-s2);
+}
+.chart,
+.side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--k-card);
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-r-lg);
+}
+.chart {
+  padding: 12px;
+}
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-s3);
+  margin-bottom: var(--k-s2);
+}
+.title {
+  color: var(--k-t2);
+}
+.intervals,
+.switch {
+  display: flex;
+  gap: 2px;
+}
+.iv {
+  border: 0;
+  background: none;
+  color: var(--k-t2);
+  font: inherit;
+  padding: 5px 9px;
+  border-radius: var(--k-r-sm);
+  cursor: pointer;
+}
+.iv:hover {
+  color: var(--k-t1);
+}
+.ivOn {
+  background: var(--k-brand-dim);
+  color: var(--k-t1);
+}
+.plotWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.plot {
+  position: absolute;
+  inset: 0;
+}
+.note {
+  margin: 0;
+  padding: var(--k-s4);
+  color: var(--k-t3);
+  text-align: center;
+}
+.plotWrap .note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.side {
+  overflow: hidden;
+}
+.switch {
+  display: none;
+}
+.book {
+  flex: none;
+  padding: var(--k-s2) 0;
+  border-bottom: 1px solid var(--k-line);
+}
+.trades {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--k-s2);
+}
+.tape {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-line2) transparent;
+}
+.cols,
+.row,
+.spread {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+.cols {
+  flex: none;
+  color: var(--k-t3);
+  padding-bottom: 4px;
+}
+.row {
+  position: relative;
+  line-height: 19px;
+  color: var(--k-t1);
+  font-variant-numeric: tabular-nums;
+}
+.trades .cols > *,
+.trades .row > * {
+  flex: 1;
+}
+.trades .cols > :not(:first-child),
+.trades .row > :not(:first-child) {
+  text-align: right;
+}
+.depth {
+  position: absolute;
+  inset: 0 0 0 auto;
+  opacity: 0.12;
+}
+.bid .px {
+  color: var(--k-pos);
+}
+.ask .px {
+  color: var(--k-neg);
+}
+.bid .depth {
+  background: var(--k-pos);
+}
+.ask .depth {
+  background: var(--k-neg);
+}
+.time {
+  color: var(--k-t3);
+}
+.spread {
+  margin: 4px 0;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  background: var(--k-well);
+  color: var(--k-t2);
+}
+
+/* On a short desktop window the panels keep a usable height and the screen
+   scrolls, rather than the book pushing the trades out of sight. */
+@media (min-width: 881px) {
+  .panels {
+    min-height: 560px;
+  }
+}
+
+@media (max-width: 880px) {
+  .markets {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .market {
+    padding: 9px 11px;
+    gap: 6px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--k-s3);
+  }
+  .status {
+    margin: 0;
+  }
+  .panels {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chart {
+    height: 320px;
+    padding: 8px;
+  }
+  .title {
+    display: none;
+  }
+  .iv {
+    padding: 8px 11px;
+  }
+  .switch {
+    display: flex;
+    padding: 8px 8px 0;
+  }
+  .side[data-view="book"] .trades,
+  .side[data-view="trades"] .book {
+    display: none;
+  }
+  .book {
+    border-bottom: 0;
+  }
+  .tape {
+    max-height: 420px;
+  }
+}
