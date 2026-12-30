@@ -22,11 +22,12 @@ const orNone = <T,>(p: Promise<T>): Promise<T | null> =>
 
 export async function loadAccount(wallet: string): Promise<Account> {
   const accountAddress = wallet.toLowerCase();
-  const [state, keys] = await Promise.all([
+  const [state, keys, orders] = await Promise.all([
     orNone(atlas.call("atlas.getAccountState", { accountAddress })),
     orNone(atlas.call("atlas.getKeys", { accountAddress })),
+    orNone(atlas.call("atlas.getOpenOrders", { accountAddress, limit: 500 })),
   ]);
-  return state ? readAccount(wallet, state, keys) : NO_ACCOUNT;
+  return state ? readAccount(wallet, state, keys, orders?.rows) : NO_ACCOUNT;
 }
 
 export const useAtlasAccount = (wallet: string | undefined) =>
