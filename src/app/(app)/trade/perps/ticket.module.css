@@ -246,19 +246,11 @@
   border-top: 1px solid var(--k-line);
   color: var(--k-t2);
 }
-.terms label {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.terms input {
-  flex: none;
-  margin: 3px 0 0;
-  accent-color: var(--k-brand);
-}
 .terms summary {
   cursor: pointer;
-  color: var(--k-t1);
+}
+.terms details p {
+  margin: 8px 0 0;
 }
 .terms pre {
   max-height: 260px;

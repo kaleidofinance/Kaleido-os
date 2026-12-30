@@ -58,7 +58,6 @@ export default function TradeTicket({
   const [margin, setMargin] = useState("");
   const [wanted, setLeverage] = useState(2);
   const [picked, setPicked] = useState<string | null>(null);
-  const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState<Outcome | null>(null);
 
   const info = markets?.info[market.id];
@@ -135,11 +134,9 @@ export default function TradeTicket({
       ? "Enter an amount"
       : type === "limit" && !Number(limitPrice)
         ? "Enter a price"
-        : enabling && !agreed && (!adding || enough) && terms.data
-          ? "Accept the terms to continue"
-          : adding
-            ? `Add $${usd(adding)} and ${verb[0].toLowerCase()}${verb.slice(1)}`
-            : verb;
+        : adding
+          ? `Add $${usd(adding)} and ${verb[0].toLowerCase()}${verb.slice(1)}`
+          : verb;
   const blocked =
     !!step ||
     !live ||
@@ -148,7 +145,7 @@ export default function TradeTicket({
     !account ||
     account.state === "exit_only" ||
     (adding > 0 && (!enough || !!move || !topUp.quoted)) ||
-    (enabling && (!agreed || !terms.data));
+    (enabling && !terms.data);
 
   if (view === "withdraw")
     return (
@@ -412,22 +409,14 @@ export default function TradeTicket({
 
             {enabling && (!adding || enough) && (
               <div className={s.terms}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={agreed}
-                    disabled={!terms.data || !!step}
-                    onChange={(e) => setAgreed(e.target.checked)}
-                  />
-                  <span>
-                    I accept the ATLAS Terms of Use. This also links my ATLAS account to Kaleido
-                    permanently, and lets Kaleido charge up to {rate(KALEIDO_FEE_CAP)} of the
-                    position size on each trade. Kaleido charges {rate(KALEIDO_FEE)} now.
-                  </span>
-                </label>
                 {terms.data ? (
                   <details>
-                    <summary>Read the terms</summary>
+                    <summary>By continuing, you accept the ATLAS terms</summary>
+                    <p className={s.text}>
+                      Turning on trading links your ATLAS account to Kaleido permanently, and lets
+                      Kaleido charge up to {rate(KALEIDO_FEE_CAP)} of the position size on each
+                      trade. Kaleido charges {rate(KALEIDO_FEE)} now.
+                    </p>
                     <pre>{terms.data.text}</pre>
                   </details>
                 ) : (
@@ -476,7 +465,7 @@ export default function TradeTicket({
                   shown: ready,
                   fund: adding ? (fund?.asset ?? null) : null,
                   quoted: topUp.quoted,
-                  terms: agreed ? (terms.data ?? null) : null,
+                  terms: terms.data ?? null,
                 }),
               );
               if (ok) setMargin("");
