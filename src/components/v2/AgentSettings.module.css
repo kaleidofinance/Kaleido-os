@@ -96,6 +96,7 @@
    None of them take a backdrop-filter of their own: blurs do not compose, and a
    blurred box inside a blurred box samples its parent's flat fill as mud. */
 .fieldInput {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: 4px;

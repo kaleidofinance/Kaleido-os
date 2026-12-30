@@ -102,6 +102,7 @@
 }
 
 .search {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: var(--k-s2);
@@ -234,6 +235,7 @@
 }
 
 .nfSearch {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: var(--k-s2);

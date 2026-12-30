@@ -145,6 +145,7 @@
   color: var(--k-t2);
 }
 .input {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: var(--k-s2);
@@ -152,9 +153,6 @@
   background: var(--k-well);
   border: 1px solid var(--k-line2);
   border-radius: var(--k-r-md);
-}
-.input:focus-within {
-  border-color: var(--k-brand);
 }
 .input input {
   flex: 1;
