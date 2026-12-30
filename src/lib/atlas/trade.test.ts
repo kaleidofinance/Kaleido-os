@@ -8,9 +8,9 @@ import { ethers } from "ethers";
 import { createThirdwebClient, defineChain } from "thirdweb";
 import { ethers6Adapter } from "thirdweb/adapters/ethers6";
 import { privateKeyToAccount } from "thirdweb/wallets";
-import type { AccountState, KeyList, SymbolInfo } from "./api.generated";
+import type { AccountState, KeyList, Order, SymbolInfo } from "./api.generated";
 import { atlasClient } from "./client";
-import { cancelAllOrders, placeOrder } from "./commands";
+import { cancelAllOrders, cancelOrder, placeOrder } from "./commands";
 import { ATLAS_MAINNET } from "./config";
 import { enableStatements, loadTerms } from "./enable";
 import {
@@ -26,6 +26,7 @@ import {
 import { sendCommand, sendEnable } from "./send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "./signing";
 import {
+  cancelWaiting,
   closeOrder,
   maxLeverage,
   needsEnabling,
@@ -133,6 +134,39 @@ function orders() {
   check("it encodes too", placeOrder(c).body.length > 0);
 }
 
+function limits() {
+  console.log("\nWaiting for a price");
+  const l = (limitPrice: string, r: Partial<OpenRequest> = {}) => ok({ limitPrice, ...r });
+  const p = l("90000");
+  check("it waits at exactly the price typed", p.type === "limit" && p.limit === "90000" && p.entry === 90_000 && !p.now);
+  eq("size is margin times leverage at that price", p.size, "0.00277");
+  near("liquidation is counted from that price", p.liquidation, 72_935, 60);
+  const o = openOrder(ME, p);
+  check("it rests until cancelled, on its own margin", o.timeInForce === "gtc" && o.margin.mode === "isolated" && o.margin.openingMargin === "50");
+  check("at that price, free to trade on arrival", o.order.type === "limit" && o.order.price === "90000" && !o.order.postOnly);
+  check("it encodes", placeOrder(o).body.length > 0);
+  eq("a market order still fills whole or not at all", openOrder(ME, ok({})).timeInForce, "fok");
+  check("fees are set aside at the mark, not the lower price", p.need > ok({}).need && p.need < 50.8);
+  check("a short waits above", !l("110000", { side: "short" }).now);
+  check("a long at the offer can fill now", l("100000").now && l("100900").now);
+  check("a short at the bid can too", l("99990", { side: "short" }).now);
+  check("inside the spread it waits", !l("99995").now);
+  refused("a long far above the market", { limitPrice: "101100" });
+  refused("a short far below it", { side: "short", limitPrice: "98000" });
+  refused("further than ATLAS accepts", { limitPrice: "49000" });
+  refused("the same for a short", { side: "short", limitPrice: "151000" });
+  refused("no price", { limitPrice: "" });
+  refused("a zero price", { limitPrice: "0" });
+  refused("a price between two steps", { limitPrice: "90000.5" });
+  refused("no fair price to compare with", { limitPrice: "90000", quote: q(1, 2, 0) });
+  check("it needs nobody on the other side", !l("90000", { quote: q(0, 0, 100_000) }).now);
+  const alt = { ...BTC, imrBps: 1000, marginTiers: undefined };
+  check("5x at half the mark is under ATLAS's margin", "problem" in planOpen({ ...base, market: alt, limitPrice: "50000", quote: q(99_990, 100_000, 100_500) }));
+  check("5x a little below it isn't", l("90000", { market: alt }).leverage === 5);
+  const pump = { ...BTC, tickSize: "0.0000001", lotSize: "100", minOrderSize: "100", maxOrderSize: "9000000000", imrBps: 1000, marginTiers: undefined };
+  eq("a price of a fraction of a cent", l("0.0030001", { market: pump, quote: q(0.0034072, 0.0034147, 0.003411, 1e9) }).limit, "0.0030001");
+}
+
 function accounts() {
   console.log("\nReading an account");
   const bal = (assetId: number, available: string, place = "cross") =>
@@ -156,6 +190,13 @@ function accounts() {
   eq("what isn't known isn't zero", a.positions[0].pnl, null);
   eq("money left by a closed position", a.leftover[2], "7.5");
   eq("an emptied pool is forgotten", a.pools.join(), "1,2");
+  const order = (marketId: number, o: Partial<Order> = {}) =>
+    ({ orderId: `perp:${marketId}:77`, accountAddress: ME.toLowerCase(), marketId, side: "buy", type: "limit", price: "90000", size: "2", filledSize: "0.5", remainingSize: "1.5", ...o }) as Order;
+  const w = readAccount(ME, state, null, [order(2), order(1, { side: "sell" }), order(3, { remainingSize: "0" }), order(3, { accountAddress: "0x" + "11".repeat(20) })]);
+  check("live orders of this account only", w.orders.length === 2 && w.orders[0].side === "long" && w.orders[1].side === "short");
+  eq("a waiting order's margin isn't left over", w.leftover[2], undefined);
+  const cw = cancelWaiting(ME, { ...w.orders[0], marketId: BTC.marketId! });
+  eq("a cancel names that one order", cw.body, cancelOrder({ account: ME, clientOrderId: cw.value.clientOrderId as string, market: { kind: "perp", id: 1 }, target: { orderId: "77" } }).body);
   check("a bound wallet needs nothing more", !needsEnabling(a) && a.key!.last === BigInt(9));
   check("a close-only permission isn't enough", needsEnabling(readAccount(ME, state, keys("GAPLESS", "REDUCE_ONLY"))));
   check("nor is a pending account", needsEnabling(readAccount(ME, { ...state, walletState: "pending" }, null)));
@@ -337,6 +378,7 @@ async function terms() {
 
 async function main() {
   orders();
+  limits();
   accounts();
   money();
   await signing();

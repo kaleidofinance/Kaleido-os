@@ -70,6 +70,45 @@
   cursor: default;
 }
 
+.types {
+  display: flex;
+  gap: var(--k-s3);
+}
+.types button {
+  border: 0;
+  padding: 2px 0;
+  background: none;
+  color: var(--k-t2);
+  font: inherit;
+  font-size: var(--k-fs-sm);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.types button[aria-pressed="true"] {
+  border-color: var(--k-brand);
+  color: var(--k-t1);
+}
+.all {
+  align-self: flex-start;
+}
+.orders {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+}
+.orders li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.orders .split > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .sides {
   display: grid;
   grid-template-columns: 1fr 1fr;

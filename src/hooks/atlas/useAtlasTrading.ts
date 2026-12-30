@@ -7,8 +7,10 @@ import { providerForChain } from "@/config/provider";
 import type { SymbolInfo } from "@/lib/atlas/api.generated";
 import {
   bindInstructionKey,
-  moveIsolatedMargin,
+  cancelAllOrders,
   marketFromId,
+  moveIsolatedMargin,
+  newClientOrderId,
   placeOrder,
   transfer,
   type EncodedCommand,
@@ -31,6 +33,7 @@ import {
 import { sendCommand, sendEnable } from "@/lib/atlas/send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
 import {
+  cancelWaiting,
   closeOrder,
   needsEnabling,
   openOrder,
@@ -40,6 +43,7 @@ import {
   type OpenPlan,
   type OpenPosition,
   type Quote,
+  type WaitingOrder,
 } from "@/lib/atlas/trade";
 import {
   getWalletSigner,
@@ -369,13 +373,15 @@ export function useAtlasTrading() {
     run(async (wallet) => {
       const { market, shown } = o;
       const plan = (a: Account, quote: Quote) => {
-        const p = planOpen({ market, side: shown.side, margin: shown.margin, leverage: shown.leverage, quote, free: a.free });
+        const p = planOpen({ market, side: shown.side, margin: shown.margin, leverage: shown.leverage, limitPrice: shown.type === "limit" ? shown.limit : undefined, quote, free: a.free });
         if ("problem" in p) throw new Error(p.problem);
         return p;
       };
       let a = await loadAccount(wallet);
       if (!a.owner) throw new Error("This ATLAS account is controlled by another wallet.");
       if (a.state === "exit_only") throw new Error(refusal({ code: 219 }));
+      if (a.orders.some((x) => x.marketId === shown.marketId))
+        throw new Error("You already have an order waiting in this market.");
       if (a.pools.includes(shown.marketId) || a.positions.some((p) => p.marketId === shown.marketId))
         throw new Error("You already have a position or margin in this market.");
       let p = plan(a, await freshQuote(shown.marketId));
@@ -411,11 +417,16 @@ export function useAtlasTrading() {
         }
         const done = await command(wallet, a, "trader", placeOrder(openOrder(wallet, p)), `Approve the ${market.baseAsset} order`);
         if (done && "type" in done && done.type === "placeOrderAccepted") {
+          const dir = p.side === "long" ? "Long" : "Short";
+          if (p.type === "limit" && Number(done.filledSize) < Number(p.size))
+            return Number(done.filledSize) === 0
+              ? `${dir} ${p.size} ${market.baseAsset} is waiting at ${p.limit}.`
+              : `${dir} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}. The rest is waiting at ${p.limit}.`;
           if (Number(done.filledSize) === 0)
             throw new Error("There weren't enough offers within 1% of the price, so nothing was opened. Try a smaller size.");
-          return `${p.side === "long" ? "Long" : "Short"} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}.`;
+          return `${dir} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}.`;
         }
-        return "ATLAS accepted the order. Your position will show here in a moment.";
+        return "ATLAS accepted the order. It will show here in a moment.";
       } catch (e) {
         if (!moved) throw e;
         throw new Error(explain(e) + moved);
@@ -441,9 +452,51 @@ export function useAtlasTrading() {
     return Number(amount).toFixed(2);
   };
 
+  /** Waits until ATLAS stops listing an order, then reads the account. */
+  const settled = async (wallet: string, still: (a: Account) => boolean) => {
+    let a = await loadAccount(wallet);
+    for (let i = 0; still(a) && i < 8; i++) {
+      await sleep(1_000);
+      a = await loadAccount(wallet);
+    }
+    return a;
+  };
+
+  const cancel = (order: WaitingOrder, base: string) =>
+    run(async (wallet) => {
+      const isIt = (o: WaitingOrder) => o.marketId === order.marketId && o.seq === order.seq;
+      const before = await loadAccount(wallet);
+      if (!before.orders.some(isIt)) throw new Error(refusal({ code: 44 }));
+      await command(wallet, before, "trader", cancelWaiting(wallet, order), `Approve cancelling the ${base} order`);
+      const gone = `${base} order cancelled.`;
+      try {
+        const a = await settled(wallet, (x) => x.orders.some(isIt));
+        if (a.positions.some((p) => p.marketId === order.marketId))
+          return `${gone} The part that filled is still open.`;
+        if (a.orders.some((o) => o.marketId === order.marketId) || !a.pools.includes(order.marketId)) return gone;
+        const back = await moveBack(wallet, order.marketId, true);
+        return back ? `${gone} ${back} USDT is back in your ATLAS balance.` : gone;
+      } catch (e) {
+        return `${gone} Its USDT hasn't moved back yet: ${explain(e)}`;
+      }
+    });
+
   const close = (position: OpenPosition, base: string) =>
     run(async (wallet) => {
-      const a = await loadAccount(wallet);
+      let a = await loadAccount(wallet);
+      const waiting = (x: Account) => x.orders.some((o) => o.marketId === position.marketId);
+      if (waiting(a)) {
+        /* Left waiting, it could open the position again right after this closes it. */
+        await command(
+          wallet,
+          a,
+          "trader",
+          cancelAllOrders({ account: wallet, market: marketFromId(position.marketId), clientOrderId: newClientOrderId() }),
+          `Approve cancelling your waiting ${base} orders`,
+        );
+        a = await settled(wallet, waiting);
+        if (waiting(a)) throw new Error("ATLAS is still cancelling your waiting order. Try closing again in a moment.");
+      }
       const now = a.positions.find((p) => p.marketId === position.marketId);
       if (!now || now.side !== position.side) throw new Error("This position has already changed. Check it again.");
       const done = await command(wallet, a, "trader", placeOrder(closeOrder(wallet, now)), `Approve closing ${base}`);
@@ -504,5 +557,5 @@ export function useAtlasTrading() {
       return `${label} is on its way.`;
     });
 
-  return { address, chainId, step, move, open, close, collect, withdraw };
+  return { address, chainId, step, move, open, cancel, close, collect, withdraw };
 }

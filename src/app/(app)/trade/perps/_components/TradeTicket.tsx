@@ -10,7 +10,8 @@ import {
 import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
 import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
 import { marketNote, price, type PerpMarket } from "@/lib/atlas/marketData";
-import { maxLeverage, needsEnabling, planOpen, type Quote } from "@/lib/atlas/trade";
+import { maxLeverage, needsEnabling, planOpen, type Quote, type WaitingOrder } from "@/lib/atlas/trade";
+import OrderRows from "./OrderRows";
 import WithdrawForm from "./WithdrawForm";
 import s from "../ticket.module.css";
 
@@ -20,6 +21,9 @@ export const usd = (n: number) =>
 /** Digits and one dot, at most two decimals; anything else keeps the old text. */
 export const amountInput = (next: string, old: string) =>
   /^\d{0,8}(\.\d{0,2})?$/.test(next) ? next : old;
+
+/** A price may be a tiny fraction of a cent, so it takes up to ten decimals. */
+const priceInput = (next: string, old: string) => (/^\d{0,9}(\.\d{0,10})?$/.test(next) ? next : old);
 
 export default function TradeTicket({
   market,
@@ -35,7 +39,9 @@ export default function TradeTicket({
   const { data: account, isError: accountError } = useAtlasAccount(address);
   const { data: markets } = useAtlasMarkets();
   const { data: wallet } = useWalletFunds(address);
-  const [view, setView] = useState<"trade" | "withdraw">("trade");
+  const [view, setView] = useState<"trade" | "withdraw" | "orders">("trade");
+  const [type, setType] = useState<"market" | "limit">("market");
+  const [limitPrice, setLimitPrice] = useState("");
   const [side, setSide] = useState<"long" | "short">("long");
   const [margin, setMargin] = useState("");
   const [wanted, setLeverage] = useState(2);
@@ -49,15 +55,18 @@ export default function TradeTicket({
   const about = marketNote(market);
   const position = account?.positions.find((p) => p.marketId === market.id);
   const leftover = account?.leftover[market.id];
+  const orders = account?.orders ?? [];
+  const waiting = orders.filter((o) => o.marketId === market.id);
+  const idle = !position && !leftover && waiting.length === 0;
   const enabling = !!account && needsEnabling(account);
   const terms = useAtlasTerms(enabling);
 
   const plan = useMemo(
     () =>
       info && quote && account
-        ? planOpen({ market: info, side, margin: margin.replace(/\.$/, ""), leverage, quote, free: account.free })
+        ? planOpen({ market: info, side, margin: margin.replace(/\.$/, ""), leverage, limitPrice: type === "limit" ? limitPrice.replace(/\.$/, "") : undefined, quote, free: account.free })
         : null,
-    [info, quote, account, side, margin, leverage],
+    [info, quote, account, side, margin, leverage, type, limitPrice],
   );
   const ready = plan && !("problem" in plan) ? plan : null;
 
@@ -75,6 +84,10 @@ export default function TradeTicket({
   const topUp = useTopUp(address, fund?.asset ?? null, adding && enough && !step && !move ? adding.toFixed(2) : null);
 
   useEffect(() => setNote(null), [market.id, view]);
+  useEffect(() => {
+    setType("market");
+    setLimitPrice("");
+  }, [market.id]);
 
   const act = async (work: Promise<Outcome>) => {
     setNote(null);
@@ -83,7 +96,10 @@ export default function TradeTicket({
     return out.ok;
   };
 
-  const verb = side === "long" ? "Go long" : "Go short";
+  const cancel = (o: WaitingOrder) =>
+    void act(trading.cancel(o, markets?.list.find((m) => m.id === o.marketId)?.base ?? "your"));
+
+  const verb = `${side === "long" ? "Go long" : "Go short"}${type === "limit" && Number(limitPrice) ? ` at ${limitPrice.replace(/\.$/, "")}` : ""}`;
   const problem = !account
     ? accountError
       ? "ATLAS isn't answering. Trying again…"
@@ -98,18 +114,20 @@ export default function TradeTicket({
                 ? `We couldn't read your balance on ${wallet.unread.join(" and ")}.`
                 : "Add USDC or USDT to your wallet on Arc, Base, BNB Chain or Ethereum."
             }`
-          : margin && plan && "problem" in plan
+          : margin && (type === "market" || Number(limitPrice)) && plan && "problem" in plan
             ? plan.problem
             : topUp.error;
   const label = step
     ? step
     : !Number(margin)
       ? "Enter an amount"
-      : enabling && !agreed && (!adding || enough) && terms.data
-        ? "Accept the terms to continue"
-      : adding
-        ? `Add $${usd(adding)} and ${verb.toLowerCase()}`
-        : verb;
+      : type === "limit" && !Number(limitPrice)
+        ? "Enter a price"
+        : enabling && !agreed && (!adding || enough) && terms.data
+          ? "Accept the terms to continue"
+          : adding
+            ? `Add $${usd(adding)} and ${verb[0].toLowerCase()}${verb.slice(1)}`
+            : verb;
   const blocked =
     !!step ||
     !live ||
@@ -130,6 +148,37 @@ export default function TradeTicket({
       />
     );
 
+  if (view === "orders")
+    return (
+      <section className={s.ticket} aria-label="Waiting orders">
+        <div className={s.body}>
+          <div className={s.balance}>
+            <button type="button" className={s.link} disabled={!!step} onClick={() => setView("trade")}>
+              ← Back
+            </button>
+            <span className={s.num}>
+              {orders.length} waiting {orders.length === 1 ? "order" : "orders"}
+            </span>
+          </div>
+          {orders.length === 0 && <p className={s.text}>No orders are waiting.</p>}
+          <OrderRows orders={orders} markets={markets?.list ?? []} disabled={!!step} onCancel={cancel} />
+        </div>
+        <div className={s.foot}>
+          {step ? (
+            <p className={s.info} role="status">
+              {step}
+            </p>
+          ) : (
+            note && (
+              <p className={note.ok ? s.good : s.bad} role="status">
+                {note.text}
+              </p>
+            )
+          )}
+        </div>
+      </section>
+    );
+
   return (
     <section className={s.ticket} aria-label={`Trade ${market.base}`}>
       <div className={s.body}>
@@ -145,6 +194,12 @@ export default function TradeTicket({
             Withdraw
           </button>
         </div>
+
+        {orders.length > waiting.length && (
+          <button type="button" className={`${s.link} ${s.all}`} disabled={!!step} onClick={() => setView("orders")}>
+            {orders.length === 1 ? "See your waiting order" : `See all ${orders.length} waiting orders`}
+          </button>
+        )}
 
         {move && !step && (
           <p className={s.info} role="status">
@@ -167,16 +222,48 @@ export default function TradeTicket({
               <Line label="Liquidation price" value={price(position.liquidation, market.decimals)} />
               <Line label="Your margin" value={position.margin === null ? "Shared" : `$${usd(position.margin)}`} />
             </dl>
+            {waiting.length > 0 && (
+              <>
+                <OrderRows orders={waiting} markets={[market]} disabled={!!step} onCancel={cancel} />
+                <p className={s.text}>Closing the position cancels this first.</p>
+              </>
+            )}
+          </div>
+        ) : waiting.length > 0 ? (
+          <div className={s.position}>
+            <OrderRows orders={waiting} markets={[market]} disabled={!!step} onCancel={cancel} />
+            <p className={s.text}>
+              It fills when {market.base} reaches the price. Until then its USDT is set aside. Cancelling
+              gives it back.
+            </p>
           </div>
         ) : leftover ? (
           <div className={s.position}>
             <p className={s.text}>
-              {usd(Number(leftover))} USDT from your last {market.base} position is still set aside. Move it
-              back to open a new one.
+              {usd(Number(leftover))} USDT from your last {market.base} position or order is still set
+              aside. Move it back to open a new one.
             </p>
           </div>
         ) : (
           <>
+            <div className={s.types} role="group" aria-label="Order type">
+              {(["market", "limit"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={type === v}
+                  disabled={!!step}
+                  onClick={() => {
+                    setType(v);
+                    /* Start from the price now, on the side that waits. */
+                    const near = (side === "long" ? quote?.bids : quote?.asks)?.[0]?.price;
+                    if (v === "limit" && !limitPrice && near) setLimitPrice(near.toFixed(market.decimals));
+                  }}
+                >
+                  {v === "market" ? "Market" : "Limit"}
+                </button>
+              ))}
+            </div>
             <div className={s.sides} role="group" aria-label="Direction">
               {(["long", "short"] as const).map((v) => (
                 <button
@@ -191,6 +278,22 @@ export default function TradeTicket({
                 </button>
               ))}
             </div>
+
+            {type === "limit" && (
+              <label className={s.field}>
+                <span>{side === "long" ? "Buy at or below" : "Sell at or above"}</span>
+                <span className={s.input}>
+                  <input
+                    inputMode="decimal"
+                    placeholder={quote ? quote.mark.toFixed(market.decimals) : "0.00"}
+                    value={limitPrice}
+                    disabled={!!step}
+                    onChange={(e) => setLimitPrice(priceInput(e.target.value.replace(",", "."), limitPrice))}
+                  />
+                  <span>USDT</span>
+                </span>
+              </label>
+            )}
 
             <label className={s.field}>
               <span>You put in</span>
@@ -224,16 +327,20 @@ export default function TradeTicket({
 
             <dl className={s.lines}>
               <Line label="Position size" value={ready ? `$${usd(ready.notional)}` : "—"} />
-              <Line
-                label="Entry price, about"
-                value={ready ? price(ready.entry, market.decimals) : "—"}
-                title="The average price at the offers there are now. The exact price is known once the order fills."
-              />
-              <Line
-                label="Worst price"
-                value={ready ? price(ready.limit, market.decimals) : "—"}
-                title="If the order can't fill at this price or better, nothing is opened."
-              />
+              {type === "market" && (
+                <>
+                  <Line
+                    label="Entry price, about"
+                    value={ready ? price(ready.entry, market.decimals) : "—"}
+                    title="The average price at the offers there are now. The exact price is known once the order fills."
+                  />
+                  <Line
+                    label="Worst price"
+                    value={ready ? price(ready.limit, market.decimals) : "—"}
+                    title="If the order can't fill at this price or better, nothing is opened."
+                  />
+                </>
+              )}
               <Line
                 label="Liquidation, about"
                 value={ready ? price(ready.liquidation, market.decimals) : "—"}
@@ -241,13 +348,20 @@ export default function TradeTicket({
               />
               <Line label="Opening fee, up to" value={ready ? `$${usd(Math.max(0.01, ready.fee))}` : "—"} />
             </dl>
+            {ready?.type === "limit" && (
+              <p className={s.text}>
+                {ready.now
+                  ? "The market is already at this price, so it can fill right away."
+                  : "It waits until the price gets there or you cancel. It may fill in parts, or never."}
+              </p>
+            )}
             {about && <p className={s.text}>{about}</p>}
           </>
         )}
       </div>
 
       <div className={s.foot}>
-        {!position && !leftover && (
+        {idle && (
           <>
             {adding > 0 && (
               <div className={s.source}>
@@ -308,7 +422,7 @@ export default function TradeTicket({
             {note.text}
           </p>
         ) : (
-          problem && !step && !position && !leftover && <p className={s.bad}>{problem}</p>
+          problem && !step && idle && <p className={s.bad}>{problem}</p>
         )}
         {position ? (
           <button
@@ -319,6 +433,12 @@ export default function TradeTicket({
           >
             {step ?? `Close ${market.base} position`}
           </button>
+        ) : waiting.length > 0 ? (
+          step && (
+            <button type="button" className={s.cta} disabled>
+              {step}
+            </button>
+          )
         ) : leftover ? (
           <button type="button" className={s.cta} disabled={!!step} onClick={() => act(trading.collect(market.id))}>
             {step ?? "Move it back"}
