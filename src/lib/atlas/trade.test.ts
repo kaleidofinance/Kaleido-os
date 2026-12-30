@@ -11,7 +11,7 @@ import { privateKeyToAccount } from "thirdweb/wallets";
 import type { AccountState, KeyList, Order, SymbolInfo } from "./api.generated";
 import { atlasClient } from "./client";
 import { cancelAllOrders, cancelOrder, placeOrder } from "./commands";
-import { ATLAS_MAINNET } from "./config";
+import { ATLAS_MAINNET, KALEIDO_BUILDER_ID } from "./config";
 import { enableStatements, loadTerms } from "./enable";
 import {
   FUNDING_ASSETS,
@@ -127,9 +127,13 @@ function orders() {
   const o = openOrder(ME, p);
   check("fills whole or not at all", o.timeInForce === "fok" && o.order.type === "limit");
   check("on its own margin only", o.margin.mode === "isolated" && o.margin.openingMargin === "50");
-  check("no fee added", o.builderFee === undefined);
   check("it encodes", placeOrder(o).body.length > 0);
   const c = closeOrder(ME, { marketId: BTC.marketId!, side: "short", size: "0.0025", entry: 1, pnl: 0, liquidation: 1, mode: "isolated", margin: 1 });
+  for (const [name, order] of [["open", o], ["close", c]] as const) {
+    eq(`the ${name} order names Kaleido and charges nothing`, JSON.stringify(order.builderFee), JSON.stringify({ appBuilderId: KALEIDO_BUILDER_ID, builderFeeBps: "0" }));
+    // 01 = has a builder fee, then the id, then a zero rate.
+    check(`the ${name} order is sent with that id`, JSON.stringify(placeOrder(order), (_, v) => (typeof v === "bigint" ? String(v) : v)).toLowerCase().includes("01" + KALEIDO_BUILDER_ID.slice(2) + "0".repeat(16)));
+  }
   check("closing a short buys, reduce-only", c.side === "buy" && c.reduceOnly && c.timeInForce === "ioc");
   check("it encodes too", placeOrder(c).body.length > 0);
 }

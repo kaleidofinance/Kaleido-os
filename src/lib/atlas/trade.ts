@@ -1,7 +1,14 @@
 import type { AccountState, KeyList, Order, SymbolInfo } from "./api.generated";
 import type { AtlasError } from "./client";
 import { toMantissa } from "./bytes";
-import { cancelOrder, marketFromId, newClientOrderId, type PlaceOrder } from "./commands";
+import {
+  cancelOrder,
+  marketFromId,
+  newClientOrderId,
+  type BuilderFee,
+  type PlaceOrder,
+} from "./commands";
+import { KALEIDO_BUILDER_ID } from "./config";
 
 /**
  * What an ATLAS account can do and what an order would do to it, as plain
@@ -335,6 +342,9 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
   };
 }
 
+/** Free for the user: it only tells ATLAS the order came from Kaleido. */
+const VIA_KALEIDO: BuilderFee = { appBuilderId: KALEIDO_BUILDER_ID, builderFeeBps: "0" };
+
 /**
  * A market-style order fills whole or not at all, so a miss leaves no part-filled
  * position and no margin stranded in an empty pool. A limit order waits until it
@@ -350,6 +360,7 @@ export const openOrder = (account: string, p: OpenPlan): PlaceOrder => ({
   timeInForce: p.type === "limit" ? "gtc" : "fok",
   margin: { mode: "isolated", openingMargin: p.margin },
   reduceOnly: false,
+  builderFee: VIA_KALEIDO,
 });
 
 export const cancelWaiting = (account: string, o: WaitingOrder) =>
@@ -374,6 +385,7 @@ export const closeOrder = (account: string, p: OpenPosition): PlaceOrder => ({
   timeInForce: "ioc",
   margin: { mode: p.mode },
   reduceOnly: true,
+  builderFee: VIA_KALEIDO,
 });
 
 /* ------------------------------------------------------------- the refusals -- */
