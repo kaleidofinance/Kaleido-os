@@ -29,6 +29,9 @@ import {
   cancelWaiting,
   closeOrder,
   maxLeverage,
+  KALEIDO_FEE,
+  KALEIDO_FEE_CAP,
+  NO_ACCOUNT,
   needsEnabling,
   openOrder,
   planOpen,
@@ -128,7 +131,8 @@ function orders() {
   check("fills whole or not at all", o.timeInForce === "fok" && o.order.type === "limit");
   check("on its own margin only", o.margin.mode === "isolated" && o.margin.openingMargin === "50");
   check("it encodes", placeOrder(o).body.length > 0);
-  const c = closeOrder(ME, { marketId: BTC.marketId!, side: "short", size: "0.0025", entry: 1, pnl: 0, liquidation: 1, mode: "isolated", margin: 1 });
+  const agreed = { ...NO_ACCOUNT, key: { mode: "increasing" as const, full: true, last: BigInt(0), feeCapBps: 2 } };
+  const c = closeOrder(ME, { marketId: BTC.marketId!, side: "short", size: "0.0025", entry: 1, pnl: 0, liquidation: 1, mode: "isolated", margin: 1 }, agreed);
   for (const [name, order] of [["open", o], ["close", c]] as const) {
     eq(`the ${name} order names Kaleido and charges nothing`, JSON.stringify(order.builderFee), JSON.stringify({ appBuilderId: KALEIDO_BUILDER_ID, builderFeeBps: "0" }));
     // 01 = has a builder fee, then the id, then a zero rate.
@@ -185,8 +189,8 @@ function accounts() {
     ],
     health: { availableToTrade: "100.5" },
   } as unknown as AccountState;
-  const keys = (mode: string, scope = "FULL") =>
-    ({ walletAddress: ME, ownerAddress: ME.toLowerCase(), ownerKeyNonce: "4", keys: [{ instructionKey: ME.toLowerCase(), bindings: [{ accountAddress: ME.toLowerCase(), scope: `INSTRUCTION_KEY_SCOPE_${scope}`, nonceMode: mode, lastGaplessNonce: "9" }] }] }) as unknown as KeyList;
+  const keys = (mode: string, scope = "FULL", cap = "2") =>
+    ({ walletAddress: ME, ownerAddress: ME.toLowerCase(), ownerKeyNonce: "4", keys: [{ instructionKey: ME.toLowerCase(), bindings: [{ accountAddress: ME.toLowerCase(), scope: `INSTRUCTION_KEY_SCOPE_${scope}`, nonceMode: mode, lastGaplessNonce: "9", builderFeeCap: { perpBps: cap, spotBps: "0" } }] }] }) as unknown as KeyList;
   const a = readAccount(ME, state, keys("GAPLESS"));
   eq("free is the smaller of cash and what may be used", a.freeText, "100.50");
   eq("without that figure it is the cash, rounded down", readAccount(ME, { ...state, health: undefined }, null).freeText, "120.78");
@@ -203,6 +207,8 @@ function accounts() {
   eq("a cancel names that one order", cw.body, cancelOrder({ account: ME, clientOrderId: cw.value.clientOrderId as string, market: { kind: "perp", id: 1 }, target: { orderId: "77" } }).body);
   check("a bound wallet needs nothing more", !needsEnabling(a) && a.key!.last === BigInt(9));
   check("a close-only permission isn't enough", needsEnabling(readAccount(ME, state, keys("GAPLESS", "REDUCE_ONLY"))));
+  check("nor is one that never agreed to a fee", needsEnabling(readAccount(ME, state, keys("GAPLESS", "FULL", "0"))));
+  check("the fee charged is within what users approve", KALEIDO_FEE <= KALEIDO_FEE_CAP && KALEIDO_FEE_CAP === 0.0002);
   check("nor is a pending account", needsEnabling(readAccount(ME, { ...state, walletState: "pending" }, null)));
 }
 
