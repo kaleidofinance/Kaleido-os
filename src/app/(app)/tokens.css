@@ -615,6 +615,8 @@
 .kaleido-v2 :focus-visible {
   outline: 2px solid var(--k-brand);
   outline-offset: 2px;
+}
+.kaleido-v2 :where(:not(input, textarea)):focus-visible {
   border-radius: var(--k-r-sm);
 }
 
@@ -623,22 +625,40 @@
   outline: none;
 }
 
-/* One caveat on the rule above, worth knowing before you fight it.
+/* Text fields are the exception. A browser matches :focus-visible on them however
+ * focus arrived, so the ring above would sit around the field for as long as
+ * someone types in it. They get one thin line on their own edge instead.
  *
- * `:focus:not(:focus-visible)` keeps the ring off buttons and links that were
- * clicked rather than tabbed to, but it does nothing for text fields: a UA
- * always matches :focus-visible on an input regardless of how focus arrived,
- * because typing is keyboard interaction by definition. So a button flashes a
- * ring and an input *holds* one for as long as you are in it — which on the
- * swap card is a 2px green rectangle around the amount for the whole session.
- *
- * A surface may take that over by ringing itself when the field inside it is
- * focus-visible and turning the inner outline off, which is what the trade
- * wells do — see `.box:has(.inp:focus-visible)` in trade.module.css. Do it as a
- * pair or not at all: dropping the outline without putting the indication
- * somewhere else leaves keyboard users with a caret and nothing more, which is
- * the state this whole block was added to fix.
- */
+ * A bare field inside a box hands that line to the box: put `k-field` on the box
+ * (`composes: k-field from global` in a module). Only the innermost box draws it.
+ * An outline rather than a border or shadow, so it moves nothing and replaces
+ * nothing the box already has. Without :has the field keeps its own line. */
+.kaleido-v2
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+    textarea
+  ):focus-visible {
+  outline: 1px solid var(--k-brand);
+  outline-offset: -1px;
+}
+@supports selector(:has(*)) {
+  .kaleido-v2
+    .k-field:has(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible,
+      textarea:focus-visible
+    ) {
+    outline: 1px solid var(--k-brand);
+    outline-offset: -1px;
+  }
+  .kaleido-v2 .k-field:has(.k-field :is(input, textarea):focus-visible) {
+    outline: none;
+  }
+  .kaleido-v2
+    .k-field
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea):focus-visible {
+    outline: none;
+  }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .kaleido-v2 button,

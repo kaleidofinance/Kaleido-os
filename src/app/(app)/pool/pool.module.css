@@ -198,9 +198,6 @@
 .searchInput::placeholder {
   color: var(--k-t3);
 }
-.searchInput:focus {
-  box-shadow: 0 0 0 1px var(--k-brand);
-}
 .searchClear {
   position: absolute;
   right: 6px;
@@ -762,7 +759,7 @@
   align-self: center;
 }
 .box {
-  composes: k-glass from global;
+  composes: k-glass k-field from global;
   border-radius: var(--k-r-xl);
   padding: 17px 18px;
 }
@@ -893,6 +890,7 @@
 /* The two price fields are wells sunk into the glass box, so they take the same
    recess as every other input surface here rather than an opaque --k-well. */
 .priceBox {
+  composes: k-field from global;
   flex: 1;
   background: var(--k-glass-deep);
   box-shadow: var(--k-shadow-inset);
@@ -1460,6 +1458,7 @@ a.txAction:hover {
    glass over an opaque card samples the card and comes out as a flat tint anyway,
    so the blur is cost with no effect. */
 .mBox {
+  composes: k-field from global;
   background: var(--k-well);
   border-radius: var(--k-r-md);
   padding: 14px 15px;

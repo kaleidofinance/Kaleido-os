@@ -9,7 +9,7 @@
    each holds one big figure and a token pill, not dense copy, so blur behind
    them costs nothing in legibility. */
 .box {
-  composes: k-glass from global;
+  composes: k-glass k-field from global;
   border-radius: var(--k-r-xl);
   padding: 17px 18px;
 }

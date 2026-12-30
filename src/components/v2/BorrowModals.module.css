@@ -60,6 +60,7 @@
 }
 
 .box {
+  composes: k-field from global;
   background: var(--k-well);
   border-radius: var(--k-r-md);
   padding: 14px 15px;

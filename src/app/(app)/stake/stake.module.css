@@ -103,7 +103,7 @@
   gap: 4px;
 }
 .box {
-  composes: k-glass from global;
+  composes: k-glass k-field from global;
   border-radius: var(--k-r-xl);
   padding: 17px 18px;
 }

@@ -660,6 +660,7 @@
   margin-top: 6px;
 }
 .tokAmountField {
+  composes: k-field from global;
   display: flex;
   flex-direction: column;
   justify-content: center;

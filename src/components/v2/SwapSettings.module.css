@@ -103,6 +103,7 @@
 }
 
 .customBox {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -152,6 +153,7 @@
   color: var(--k-t2);
 }
 .deadlineInput {
+  composes: k-field from global;
   display: flex;
   align-items: center;
   gap: 2px;
