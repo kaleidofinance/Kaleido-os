@@ -9,7 +9,7 @@ import {
 } from "@/hooks/atlas/useAtlasAccount";
 import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
 import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
-import { price, type PerpMarket } from "@/lib/atlas/marketData";
+import { marketNote, price, type PerpMarket } from "@/lib/atlas/marketData";
 import { maxLeverage, needsEnabling, planOpen, type Quote } from "@/lib/atlas/trade";
 import WithdrawForm from "./WithdrawForm";
 import s from "../ticket.module.css";
@@ -43,9 +43,10 @@ export default function TradeTicket({
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState<Outcome | null>(null);
 
-  const info = markets?.[market.id];
+  const info = markets?.info[market.id];
   const top = info ? maxLeverage(info) : 10;
   const leverage = Math.min(wanted, top);
+  const about = marketNote(market);
   const position = account?.positions.find((p) => p.marketId === market.id);
   const leftover = account?.leftover[market.id];
   const enabling = !!account && needsEnabling(account);
@@ -102,7 +103,7 @@ export default function TradeTicket({
             : topUp.error;
   const label = step
     ? step
-    : !margin || !ready
+    : !Number(margin)
       ? "Enter an amount"
       : enabling && !agreed && (!adding || enough) && terms.data
         ? "Accept the terms to continue"
@@ -224,6 +225,11 @@ export default function TradeTicket({
             <dl className={s.lines}>
               <Line label="Position size" value={ready ? `$${usd(ready.notional)}` : "—"} />
               <Line
+                label="Entry price, about"
+                value={ready ? price(ready.entry, market.decimals) : "—"}
+                title="The average price at the offers there are now. The exact price is known once the order fills."
+              />
+              <Line
                 label="Worst price"
                 value={ready ? price(ready.limit, market.decimals) : "—"}
                 title="If the order can't fill at this price or better, nothing is opened."
@@ -235,6 +241,7 @@ export default function TradeTicket({
               />
               <Line label="Opening fee, up to" value={ready ? `$${usd(Math.max(0.01, ready.fee))}` : "—"} />
             </dl>
+            {about && <p className={s.text}>{about}</p>}
           </>
         )}
       </div>
@@ -244,7 +251,7 @@ export default function TradeTicket({
           <>
             {adding > 0 && (
               <div className={s.source}>
-                <label className={s.split}>
+                <label className={s.from}>
                   <span>From wallet</span>
                   <select
                     value={fund?.key ?? ""}

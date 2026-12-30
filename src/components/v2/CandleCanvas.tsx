@@ -104,7 +104,7 @@ export default function CandleCanvas({
         },
         ...chartColors(theme),
         crosshair: { mode: CrosshairMode.Normal },
-        timeScale: { borderColor: theme.grid, timeVisible: true, secondsVisible: false },
+        timeScale: { borderColor: theme.grid, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
         width: el.clientWidth,
         height: el.clientHeight,
         autoSize: false,
@@ -119,7 +119,12 @@ export default function CandleCanvas({
       /* Follow the container's size — the panel is flex and can be any width. */
       resize = new ResizeObserver(() => {
         const c = containerRef.current;
-        if (c) chart.resize(c.clientWidth, c.clientHeight);
+        if (!c) return;
+        const changed = c.clientWidth !== chart.options().width;
+        chart.resize(c.clientWidth, c.clientHeight);
+        /* A new width otherwise keeps the candle size, which leaves half the chart
+           empty or pushes the latest candles out of sight. */
+        if (changed) chart.timeScale().fitContent();
       });
       resize.observe(el);
 

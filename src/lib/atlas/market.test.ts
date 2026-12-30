@@ -5,11 +5,14 @@ import {
   applyTrades,
   compactUsd,
   funding,
+  groupMarkets,
   percent,
   price,
+  toMarkets,
   viewBook,
   type Book,
 } from "./marketData";
+import type { SymbolInfo } from "./api.generated";
 import { createMarketFeed, type FeedStatus } from "./marketFeed";
 import type { Candle, OrderBookUpdate, Trade } from "./streams.generated";
 
@@ -141,6 +144,28 @@ function series() {
     applyTrades([tr("a")], [tr("b")], false).map((x) => x.tradeId),
     ["b", "a"],
   );
+}
+
+function markets() {
+  console.log("\nThe market list");
+  const sym = (marketId: number, baseAsset: string, tickSize: string, kind = "perp") =>
+    ({ marketId, baseAsset, tickSize, kind }) as SymbolInfo;
+  const list = toMarkets([
+    sym(1, "BTC", "1"),
+    sym(2, "NVDA", "0.01"),
+    sym(3, "NEWCO", "0.0000001"),
+    sym(4, "ZRO", "0.0001", "spot"),
+    sym(5, "SOL", "0.001"),
+  ]);
+  eq("perps only", list.map((m) => m.base), ["BTC", "NVDA", "NEWCO", "SOL"]);
+  eq("decimals come from the tick", list.map((m) => m.decimals), [0, 2, 7, 3]);
+  eq("one we have no name for still shows", [list[2].name, list[2].group], ["NEWCO", "Other"]);
+  const volume = (id: number) => (id === 5 ? 9 : 0);
+  const shape = (q: string) => groupMarkets(list, q, volume).map((g) => [g.group, ...g.markets.map((m) => m.base)]);
+  eq("grouped, busiest first", shape(""), [["Crypto", "SOL", "BTC"], ["Stocks", "NVDA"], ["Other", "NEWCO"]]);
+  eq("found by name", shape(" nvid"), [["Stocks", "NVDA"]]);
+  eq("found by ticker", shape("sol"), [["Crypto", "SOL"]]);
+  eq("nothing found", shape("xyz"), []);
 }
 
 function words() {
@@ -322,6 +347,7 @@ function feedTests() {
 
 book();
 series();
+markets();
 words();
 feedTests();
 console.log(`\n${pass} passed, ${fail} failed\n`);

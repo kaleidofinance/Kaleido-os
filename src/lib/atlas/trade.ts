@@ -128,9 +128,14 @@ const RESERVE = 0.0025;
 export const maxLeverage = (m: Pick<SymbolInfo, "imrBps">): number =>
   Math.max(1, Math.min(10, Math.floor(10_000 / (m.imrBps ?? 10_000) / 2)));
 
+export interface Level {
+  price: number;
+  size: number;
+}
 export interface Quote {
-  bid: number;
-  ask: number;
+  /** Best price first. */
+  bids: Level[];
+  asks: Level[];
   mark: number;
 }
 export interface OpenRequest {
@@ -148,8 +153,8 @@ export interface OpenPlan {
   margin: string;
   leverage: number;
   size: string;
-  /** Best price now, and the worst this order accepts. */
-  price: number;
+  /** The average price it would fill at now, and the worst it accepts. */
+  entry: number;
   limit: string;
   notional: number;
   /** Opening fee, at most. */
@@ -166,6 +171,20 @@ function toStep(v: number, step: string, up: boolean): string {
   return ((up ? Math.ceil(n - 1e-9) : Math.floor(n + 1e-9)) * Number(step)).toFixed(places(step));
 }
 
+/** The average price of filling `size` at `limit` or better, or null if the offers run out. */
+export function fillPrice(levels: Level[], size: number, limit: number, long: boolean): number | null {
+  let left = size;
+  let paid = 0;
+  for (const l of levels) {
+    if (long ? l.price > limit : l.price < limit) break;
+    const take = Math.min(left, l.size);
+    paid += take * l.price;
+    left -= take;
+    if (left <= size * 1e-9) return paid / (size - left);
+  }
+  return null;
+}
+
 /** The order, or the sentence that says why there can't be one. */
 export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
   const { market: m, quote: q } = r;
@@ -177,7 +196,8 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
   if (!Number.isInteger(r.leverage) || r.leverage < 1 || r.leverage > maxLeverage(m))
     return { problem: "Choose a lower leverage." };
   const long = r.side === "long";
-  const price = long ? q.ask : q.bid;
+  const offers = long ? q.asks : q.bids;
+  const price = offers[0]?.price ?? 0;
   if (!(price > 0) || !(q.mark > 0)) return { problem: `Nobody is offering ${m.baseAsset} right now.` };
 
   /* ATLAS refuses a price too far from its own fair price. Stay just inside. */
@@ -190,11 +210,17 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
 
   const margin = Number(r.margin);
   const size = toStep((margin * r.leverage) / price, m.lotSize, false);
-  const notional = Number(size) * price;
+  const limit = toStep(bound, m.tickSize, !long);
   /* Judged at the lower of the two prices, because ATLAS checks against its mark. */
   const least = Number(m.minOrderNotional);
   if (Number(size) < Number(m.minOrderSize) || Number(size) * Math.min(price, q.mark) < least * 1.01)
     return { problem: `The smallest position is ${least} USDT. Add more or raise the leverage.` };
+  const entry = fillPrice(offers, Number(size), Number(limit), long);
+  if (entry === null)
+    return {
+      problem: `There aren't enough ${m.baseAsset} offers within 1% of the price for a position this large. Try less.`,
+    };
+  const notional = Number(size) * entry;
   if (Number(size) > Number(m.maxOrderSize) || notional > Number(m.maxOrderNotional))
     return { problem: "That is above the largest order this market takes." };
 
@@ -216,8 +242,8 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
     margin: r.margin,
     leverage: r.leverage,
     size,
-    price,
-    limit: toStep(bound, m.tickSize, !long),
+    entry,
+    limit,
     notional,
     fee: notional * TAKER_FEE,
     liquidation,

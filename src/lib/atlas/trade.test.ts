@@ -69,9 +69,14 @@ const BTC = {
   mode: "NORMAL", imrBps: 250, mmrBps: 125,
   marginTiers: [{ notional_cap_usd: 50_000_000, imr_bps: 250, mmr_bps: 125 }],
 } as SymbolInfo;
+const q = (bid: number, ask: number, mark: number, size = 100) => ({
+  bids: bid ? [{ price: bid, size }] : [],
+  asks: ask ? [{ price: ask, size }] : [],
+  mark,
+});
 const base: OpenRequest = {
   market: BTC, side: "long", margin: "50", leverage: 5, free: 0,
-  quote: { bid: 99_990, ask: 100_000, mark: 99_995 },
+  quote: q(99_990, 100_000, 99_995),
 };
 const ok = (r: Partial<OpenRequest>): OpenPlan => {
   const p = planOpen({ ...base, ...r });
@@ -89,14 +94,14 @@ function orders() {
   eq("an empty account is short of all of it", p.shortfall, p.need);
   eq("a funded one is short of nothing", ok({ free: 60 }).shortfall, 0);
   near("part-funded asks only for the rest", ok({ free: 20 }).shortfall, 30.63, 0.001);
-  eq("what it needs doesn't move with the price", ok({ quote: { bid: 98_990, ask: 99_000, mark: 98_995 } }).need, p.need);
+  eq("what it needs doesn't move with the price", ok({ quote: q(98_990, 99_000, 98_995) }).need, p.need);
   near("a 5x long is liquidated about 19% down", p.liquidation, 81_047, 5);
   const sh = ok({ side: "short" });
   near("a 5x short about 18% up", sh.liquidation, 118_456, 5);
   eq("a sell accepts at most 1% less", sh.limit, "98991");
-  eq("never past ATLAS's own limit", ok({ quote: { bid: 99_000, ask: 101_000, mark: 100_000 } }).limit, "101187");
-  refused("an offer far from the fair price", { quote: { bid: 99_000, ask: 102_000, mark: 100_000 } });
-  refused("nobody offering", { quote: { bid: 99_000, ask: 0, mark: 100_000 } });
+  eq("never past ATLAS's own limit", ok({ quote: q(99_000, 101_000, 100_000) }).limit, "101187");
+  refused("an offer far from the fair price", { quote: q(99_000, 102_000, 100_000) });
+  refused("nobody offering", { quote: q(99_000, 0, 100_000) });
   refused("under the 10 USDT minimum", { margin: "2", leverage: 4 });
   refused("no amount", { margin: "" });
   refused("a zero amount", { margin: "0" });
@@ -105,6 +110,18 @@ function orders() {
   refused("a market that only closes", { market: { ...BTC, mode: "REDUCE_ONLY" } });
   eq("leverage stops at 10x", maxLeverage(BTC), 10);
   eq("and at half of ATLAS's maximum", maxLeverage({ imrBps: 1000 }), 5);
+
+  const thin = {
+    ...q(99_990, 100_000, 99_995, 0.001),
+    asks: [{ price: 100_000, size: 0.001 }, { price: 100_500, size: 0.0015 }, { price: 102_000, size: 9 }],
+  };
+  near("the entry price averages the offers it would take", ok({ quote: thin }).entry, 100_300, 0.01);
+  eq("and is the best price when that covers it", p.entry, 100_000);
+  refused("offers past the 1% limit don't count", { quote: thin, margin: "60" });
+  refused("a short with too few buyers", { quote: thin, side: "short" });
+  const pump = { ...BTC, baseAsset: "PUMP", tickSize: "0.0000001", lotSize: "100", minOrderSize: "100", maxOrderSize: "9000000000", aggressiveCollarBps: 500, imrBps: 1000, marginTiers: undefined };
+  const tiny = ok({ market: pump, quote: q(0.0034072, 0.0034147, 0.003411, 1e9) });
+  check("a price of a fraction of a cent", tiny.size === "73200" && tiny.limit === "0.0034488", `${tiny.size} ${tiny.limit}`);
 
   const o = openOrder(ME, p);
   check("fills whole or not at all", o.timeInForce === "fok" && o.order.type === "limit");
