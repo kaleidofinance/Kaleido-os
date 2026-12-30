@@ -8,7 +8,7 @@ import {
   type BuilderFee,
   type PlaceOrder,
 } from "./commands";
-import { KALEIDO_BUILDER_ID } from "./config";
+import { KALEIDO_BUILDER_ID, KALEIDO_PERP_FEE_BPS, KALEIDO_PERP_FEE_CAP_BPS } from "./config";
 
 /**
  * What an ATLAS account can do and what an order would do to it, as plain
@@ -57,7 +57,7 @@ export interface Account {
   pools: number[];
   owner: boolean;
   /** The wallet's own permission to trade, or null when it has none. */
-  key: { mode: "gapless" | "increasing"; full: boolean; last: bigint } | null;
+  key: { mode: "gapless" | "increasing"; full: boolean; last: bigint; feeCapBps: number } | null;
   ownerNonce: bigint;
 }
 
@@ -149,20 +149,29 @@ export function readAccount(
           mode: binding.nonceMode === "GAPLESS" ? "gapless" : "increasing",
           full: binding.scope === "INSTRUCTION_KEY_SCOPE_FULL",
           last: BigInt(binding.lastGaplessNonce ?? 0),
+          feeCapBps: Number(binding.builderFeeCap.perpBps),
         }
       : null,
     ownerNonce: BigInt(k?.ownerKeyNonce ?? 0),
   };
 }
 
-/** Whether the wallet still has to sign Enable Trading before its first order. */
+/** Whether the wallet agreed to a fee this high. ATLAS refuses an order above it. */
+const agreed = (a: Account, bps: string): boolean => (a.key?.feeCapBps ?? 0) >= Number(bps);
+
+/** Whether the wallet still has to sign Enable Trading before it opens a position. */
 export const needsEnabling = (a: Account): boolean =>
-  a.state === "none" || a.state === "pending" || !a.key?.full;
+  a.state === "none" || a.state === "pending" || !a.key?.full || !agreed(a, KALEIDO_PERP_FEE_CAP_BPS);
 
 /* --------------------------------------------------------------- the order -- */
 
 /** ATLAS's base taker rate. Volume or staked ZRO can only lower it. */
 export const TAKER_FEE = 0.00045;
+/** Kaleido's own fee, on top of ATLAS's, and the most a user agrees it can become. */
+export const KALEIDO_FEE = Number(KALEIDO_PERP_FEE_BPS) / 10_000;
+export const KALEIDO_FEE_CAP = Number(KALEIDO_PERP_FEE_CAP_BPS) / 10_000;
+/** The most it costs to close, as a share of the position. */
+export const closingFee = (a: Account): number => TAKER_FEE + (agreed(a, KALEIDO_PERP_FEE_BPS) ? KALEIDO_FEE : 0);
 /** How far past the best price an order may fill. */
 export const MAX_SLIPPAGE = 0.01;
 /**
@@ -209,7 +218,7 @@ export interface OpenPlan {
   entry: number;
   limit: string;
   notional: number;
-  /** Opening fee, at most. */
+  /** Opening fee, at most: ATLAS's and Kaleido's together. */
   fee: number;
   liquidation: number;
   need: number;
@@ -335,15 +344,18 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
     entry,
     limit,
     notional,
-    fee: notional * TAKER_FEE,
+    fee: notional * (TAKER_FEE + KALEIDO_FEE),
     liquidation,
     need,
     shortfall: need > r.free ? ceilCents(need - r.free) : 0,
   };
 }
 
-/** Free for the user: it only tells ATLAS the order came from Kaleido. */
-const VIA_KALEIDO: BuilderFee = { appBuilderId: KALEIDO_BUILDER_ID, builderFeeBps: "0" };
+/** Credits the order to Kaleido, with its fee. */
+const viaKaleido = (builderFeeBps: string): BuilderFee => ({
+  appBuilderId: KALEIDO_BUILDER_ID,
+  builderFeeBps,
+});
 
 /**
  * A market-style order fills whole or not at all, so a miss leaves no part-filled
@@ -360,7 +372,7 @@ export const openOrder = (account: string, p: OpenPlan): PlaceOrder => ({
   timeInForce: p.type === "limit" ? "gtc" : "fok",
   margin: { mode: "isolated", openingMargin: p.margin },
   reduceOnly: false,
-  builderFee: VIA_KALEIDO,
+  builderFee: viaKaleido(KALEIDO_PERP_FEE_BPS),
 });
 
 export const cancelWaiting = (account: string, o: WaitingOrder) =>
@@ -373,9 +385,10 @@ export const cancelWaiting = (account: string, o: WaitingOrder) =>
 
 /**
  * Getting out matters more than the last bit of price, so a close is a market
- * order. ATLAS still bounds it by its own fair price.
+ * order. ATLAS still bounds it by its own fair price. A wallet that never agreed
+ * to a fee this high closes without it, since ATLAS would refuse the order.
  */
-export const closeOrder = (account: string, p: OpenPosition): PlaceOrder => ({
+export const closeOrder = (account: string, p: OpenPosition, a: Account): PlaceOrder => ({
   account,
   market: marketFromId(p.marketId),
   clientOrderId: newClientOrderId(),
@@ -385,7 +398,7 @@ export const closeOrder = (account: string, p: OpenPosition): PlaceOrder => ({
   timeInForce: "ioc",
   margin: { mode: p.mode },
   reduceOnly: true,
-  builderFee: VIA_KALEIDO,
+  builderFee: viaKaleido(agreed(a, KALEIDO_PERP_FEE_BPS) ? KALEIDO_PERP_FEE_BPS : "0"),
 });
 
 /* ------------------------------------------------------------- the refusals -- */

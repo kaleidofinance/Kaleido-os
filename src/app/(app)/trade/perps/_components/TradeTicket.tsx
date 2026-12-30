@@ -10,13 +10,25 @@ import {
 import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
 import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
 import { marketNote, price, type PerpMarket } from "@/lib/atlas/marketData";
-import { maxLeverage, needsEnabling, planOpen, type Quote, type WaitingOrder } from "@/lib/atlas/trade";
+import {
+  KALEIDO_FEE,
+  KALEIDO_FEE_CAP,
+  closingFee,
+  maxLeverage,
+  needsEnabling,
+  planOpen,
+  type Quote,
+  type WaitingOrder,
+} from "@/lib/atlas/trade";
 import OrderRows from "./OrderRows";
 import WithdrawForm from "./WithdrawForm";
 import s from "../ticket.module.css";
 
 export const usd = (n: number) =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** A fee rate as people read it, such as 0.065%. */
+const rate = (n: number) => `${Number((n * 100).toFixed(4))}%`;
 
 /** Digits and one dot, at most two decimals; anything else keeps the old text. */
 export const amountInput = (next: string, old: string) =>
@@ -221,6 +233,12 @@ export default function TradeTicket({
               <Line label="Entry price" value={price(position.entry, market.decimals)} />
               <Line label="Liquidation price" value={price(position.liquidation, market.decimals)} />
               <Line label="Your margin" value={position.margin === null ? "Shared" : `$${usd(position.margin)}`} />
+              {account && (
+                <Line
+                  label="Closing fee, up to"
+                  value={`$${usd(Math.max(0.01, Number(position.size) * (quote?.mark || position.entry || 0) * closingFee(account)))}`}
+                />
+              )}
             </dl>
             {waiting.length > 0 && (
               <>
@@ -347,6 +365,7 @@ export default function TradeTicket({
                 title="Around this price you would lose what you put in. Nothing else in your account is at risk."
               />
               <Line label="Opening fee, up to" value={ready ? `$${usd(Math.max(0.01, ready.fee))}` : "—"} />
+              <Line label="Kaleido fee" value={rate(KALEIDO_FEE)} title="Charged on the position size, when you open and when you close. It is part of the fees shown." />
             </dl>
             {ready?.type === "limit" && (
               <p className={s.text}>
@@ -402,7 +421,8 @@ export default function TradeTicket({
                   />
                   <span>
                     I accept the ATLAS Terms of Use. This also links my ATLAS account to Kaleido
-                    permanently. Kaleido adds no fee.
+                    permanently, and lets Kaleido charge up to {rate(KALEIDO_FEE_CAP)} of the
+                    position size on each trade. Kaleido charges {rate(KALEIDO_FEE)} now.
                   </span>
                 </label>
                 {terms.data ? (

@@ -37,5 +37,16 @@ export const ATLAS_TESTNET: AtlasNetwork = {
 export const KALEIDO_BUILDER_ID = "0xb90cf397d3dec519557b20f2a5d303c619d55592";
 export const KALEIDO_BUILDER_ACCOUNT_ID = "0x0ce7f8aeaad60b9e19acbe9803518182adc351bc";
 
+/**
+ * What Kaleido charges on a perp trade, in bps of the position, to open and to
+ * close. It can go up to the cap below without anyone signing again.
+ */
+export const KALEIDO_PERP_FEE_BPS = "0";
+/**
+ * The most a user agrees to when they enable trading: 2 bps is 0.02%. Raising this
+ * one makes every user sign Enable Trading again.
+ */
+export const KALEIDO_PERP_FEE_CAP_BPS = "2";
+
 /** ATLAS's ceilings on a Builder Fee, in bps. */
 export const MAX_BUILDER_FEE_BPS = { perp: "10", spot: "100" } as const;

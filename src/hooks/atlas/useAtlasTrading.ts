@@ -30,6 +30,7 @@ import {
   type TopUp,
   type Withdrawal,
 } from "@/lib/atlas/funding";
+import { KALEIDO_PERP_FEE_CAP_BPS } from "@/lib/atlas/config";
 import { sendCommand, sendEnable } from "@/lib/atlas/send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
 import {
@@ -273,7 +274,7 @@ export function useAtlasTrading() {
           account: wallet,
           instructionKey: wallet,
           scope: "full",
-          builderFeeCapBps: { perp: "0", spot: "0" },
+          builderFeeCapBps: { perp: KALEIDO_PERP_FEE_CAP_BPS, spot: "0" },
           statements,
           nonceMode: a.key?.mode,
         }),
@@ -499,7 +500,7 @@ export function useAtlasTrading() {
       }
       const now = a.positions.find((p) => p.marketId === position.marketId);
       if (!now || now.side !== position.side) throw new Error("This position has already changed. Check it again.");
-      const done = await command(wallet, a, "trader", placeOrder(closeOrder(wallet, now)), `Approve closing ${base}`);
+      const done = await command(wallet, a, "trader", placeOrder(closeOrder(wallet, now, a)), `Approve closing ${base}`);
       if (done && "type" in done && done.type === "placeOrderAccepted") {
         if (Number(done.filledSize) === 0) throw new Error("Nobody was there to take the other side. Try again.");
         if (Number(done.filledSize) < Number(now.size))
