@@ -1,22 +1,89 @@
+import type { SymbolInfo } from "./api.generated";
 import type { Candle, OrderBookUpdate, Trade } from "./streams.generated";
 
-/**
- * The perps Kaleido shows. Stock, index and commodity perps are left out on
- * purpose: they can bring extra legal rules, so each is added by decision, not by
- * ATLAS listing it. IDs are ATLAS's market ids, never its display labels.
- */
+export const GROUPS = ["Crypto", "Stocks", "Funds", "Indexes", "Commodities", "Other"] as const;
+export type Group = (typeof GROUPS)[number];
+
 export interface PerpMarket {
   id: number;
   base: string;
+  name: string;
+  group: Group;
   /** Decimal places its prices are quoted in. */
   decimals: number;
 }
-export const PERP_MARKETS: PerpMarket[] = [
-  { id: 4294967297, base: "BTC", decimals: 0 },
-  { id: 4294967298, base: "ETH", decimals: 1 },
-  { id: 4294967299, base: "SOL", decimals: 3 },
-  { id: 4294967306, base: "ZRO", decimals: 4 },
-];
+
+/**
+ * ATLAS sends a ticker and nothing to call it by. The names are from its contract
+ * table. A market missing here still shows, under Other, by its ticker.
+ */
+const NAMES: Record<string, [string, Group]> = {
+  BTC: ["Bitcoin", "Crypto"],
+  ETH: ["Ethereum", "Crypto"],
+  SOL: ["Solana", "Crypto"],
+  XRP: ["XRP", "Crypto"],
+  HYPE: ["Hyperliquid", "Crypto"],
+  ZEC: ["Zcash", "Crypto"],
+  PUMP: ["Pump.fun", "Crypto"],
+  LIT: ["Lighter", "Crypto"],
+  ZRO: ["LayerZero", "Crypto"],
+  NVDA: ["NVIDIA", "Stocks"],
+  MU: ["Micron", "Stocks"],
+  SNDK: ["Sandisk", "Stocks"],
+  SPCX: ["SpaceX", "Stocks"],
+  INTC: ["Intel", "Stocks"],
+  MRVL: ["Marvell", "Stocks"],
+  SKHY: ["SK hynix", "Stocks"],
+  ANT: ["Anthropic", "Stocks"],
+  SMSN: ["Samsung", "Stocks"],
+  OPENAI: ["OpenAI", "Stocks"],
+  DRAM: ["Roundhill Memory ETF", "Funds"],
+  EWY: ["South Korea ETF", "Funds"],
+  US500: ["US 500", "Indexes"],
+  US100: ["US Tech 100", "Indexes"],
+  XAU: ["Gold", "Commodities"],
+  XAG: ["Silver", "Commodities"],
+  WTI: ["WTI crude oil", "Commodities"],
+  BRENT: ["Brent crude oil", "Commodities"],
+};
+
+const decimalsOf = (step: string) => step.split(".")[1]?.replace(/0+$/, "").length ?? 0;
+
+/** Every perp ATLAS lists, so one it adds appears here without a release. */
+export const toMarkets = (symbols: SymbolInfo[]): PerpMarket[] =>
+  symbols.flatMap((m) => {
+    if (m.marketId === undefined || m.kind !== "perp") return [];
+    const [name, group] = Object.hasOwn(NAMES, m.baseAsset)
+      ? NAMES[m.baseAsset]
+      : ([m.baseAsset, "Other"] as const);
+    return [{ id: m.marketId, base: m.baseAsset, name, group, decimals: decimalsOf(m.tickSize) }];
+  });
+
+/** The markets that match, in groups, the busiest first. Empty groups are left out. */
+export function groupMarkets(
+  markets: PerpMarket[],
+  search: string,
+  volume: (id: number) => number,
+): { group: Group; markets: PerpMarket[] }[] {
+  const q = search.trim().toLowerCase();
+  const hits = markets.filter((m) =>
+    [m.base, m.name, m.group].some((v) => v.toLowerCase().includes(q)),
+  );
+  return GROUPS.map((group) => ({
+    group,
+    markets: hits
+      .filter((m) => m.group === group)
+      .sort((a, b) => volume(b.id) - volume(a.id) || a.base.localeCompare(b.base)),
+  })).filter((g) => g.markets.length > 0);
+}
+
+/** What someone used to owning shares should know before trading one of these. */
+export const marketNote = (m: PerpMarket): string | null =>
+  m.group === "Stocks" || m.group === "Funds"
+    ? "Follows the price only. You won't own shares or receive dividends."
+    : m.group === "Indexes"
+      ? "Priced on the scale of its fund, not the index level. No dividends."
+      : null;
 
 /* ---------------------------------------------------------------- the book -- */
 

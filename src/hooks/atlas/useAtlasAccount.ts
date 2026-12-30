@@ -2,11 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ethers } from "ethers";
-import type { SymbolInfo } from "@/lib/atlas/api.generated";
+import type { SymbolInfo, Ticker } from "@/lib/atlas/api.generated";
 import { AtlasError, atlasClient } from "@/lib/atlas/client";
 import { loadTerms } from "@/lib/atlas/enable";
 import { FUNDING_ASSETS, assetKey, type FundingAsset } from "@/lib/atlas/funding";
-import { PERP_MARKETS } from "@/lib/atlas/marketData";
+import { toMarkets } from "@/lib/atlas/marketData";
 import { NO_ACCOUNT, readAccount, type Account } from "@/lib/atlas/trade";
 import { readContracts } from "@/lib/chain/multicall";
 import { readTokenBalance } from "@/lib/chain/tokenBalance";
@@ -37,17 +37,28 @@ export const useAtlasAccount = (wallet: string | undefined) =>
     queryFn: () => loadAccount(wallet!),
   });
 
-/** Each listed market's own limits, by market id. */
+/** Every perp ATLAS lists, with each one's own limits by market id. */
 export const useAtlasMarkets = () =>
   useQuery({
     queryKey: ["atlas-markets"],
     staleTime: 60_000,
     refetchInterval: 60_000,
     queryFn: async () => {
-      const listed = new Set(PERP_MARKETS.map((m) => m.id));
-      const out: Record<number, SymbolInfo> = {};
-      for (const s of await atlas.call("atlas.getSymbols", { kind: "perp" }))
-        if (s.marketId !== undefined && listed.has(s.marketId)) out[s.marketId] = s;
+      const symbols = await atlas.call("atlas.getSymbols", { kind: "perp" });
+      const info: Record<number, SymbolInfo> = {};
+      for (const m of symbols) if (m.marketId !== undefined) info[m.marketId] = m;
+      return { list: toMarkets(symbols), info };
+    },
+  });
+
+/** Prices for the market list: one request for all of them, repeated while it is open. */
+export const useAtlasPrices = (open: boolean) =>
+  useQuery({
+    queryKey: ["atlas-prices"],
+    refetchInterval: open ? 4_000 : false,
+    queryFn: async () => {
+      const out: Record<number, Ticker> = {};
+      for (const t of await atlas.call("atlas.getTickers", {})) if (t.marketId !== undefined) out[t.marketId] = t;
       return out;
     },
   });

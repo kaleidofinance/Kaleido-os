@@ -102,12 +102,12 @@ async function readRelay(requestId: string): Promise<{ state: RelayStatus; seen:
 
 async function freshQuote(marketId: number): Promise<Quote> {
   const [bbo, ticker] = await Promise.all([
-    atlas.call("atlas.getOrderBook", { marketId, depth: 1 }),
+    atlas.call("atlas.getOrderBook", { marketId, depth: 200 }),
     atlas.call("atlas.getTicker", { marketId }),
   ]);
   return {
-    bid: Number(bbo.bids[0]?.price ?? 0),
-    ask: Number(bbo.asks[0]?.price ?? 0),
+    bids: bbo.bids.map((l) => ({ price: Number(l.price), size: Number(l.size) })),
+    asks: bbo.asks.map((l) => ({ price: Number(l.price), size: Number(l.size) })),
     mark: Number(ticker.markPrice ?? 0),
   };
 }
@@ -404,7 +404,7 @@ export function useAtlasTrading() {
         if (moved || enable) {
           a = await loadAccount(wallet);
           const now = plan(a, await freshQuote(shown.marketId));
-          const worse = shown.side === "long" ? now.price / p.price - 1 : 1 - now.price / p.price;
+          const worse = shown.side === "long" ? now.entry / p.entry - 1 : 1 - now.entry / p.entry;
           if (worse > 0.005) throw new Error("The price moved while your account was being set up, so no position was opened.");
           if (now.shortfall > 0.03) throw new Error("The price moved, so this now needs a little more USDT. No position was opened.");
           p = now;

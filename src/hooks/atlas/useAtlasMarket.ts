@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  PERP_MARKETS,
   applyBook,
   applyCandles,
   applyTrades,
@@ -15,7 +14,8 @@ import type { Candle, Interval, Ticker, Trade } from "@/lib/atlas/streams.genera
 
 /** The book can change 20 times a second. Nobody reads that fast. */
 const PAINT_MS = 200;
-const BOOK_DEPTH = 10;
+/** Deep enough to price a large order. The page draws only the first few rows. */
+const BOOK_DEPTH = 200;
 
 /** Runs `paint` at most once per PAINT_MS, always ending on the latest state. */
 function painter(paint: () => void) {
@@ -37,24 +37,22 @@ export function useFeedStatus(): FeedStatus {
   return status;
 }
 
-/** Live tickers for every market we list, by market id. */
-export function useAtlasTickers(): Record<number, Ticker> {
-  const [tickers, setTickers] = useState<Record<number, Ticker>>({});
+/** The live ticker of the market on screen. */
+export function useAtlasTicker(marketId: number): Ticker | null {
+  const [state, setState] = useState<{ marketId: number; ticker: Ticker } | null>(null);
   useEffect(() => {
-    const latest: Record<number, Ticker> = {};
-    const p = painter(() => setTickers({ ...latest }));
-    const stops = PERP_MARKETS.map((m) =>
-      marketFeed().subscribe({ stream: "ticker", marketId: m.id }, (t) => {
-        latest[m.id] = t;
-        p.request();
-      }),
-    );
+    let latest: Ticker | null = null;
+    const p = painter(() => latest && setState({ marketId, ticker: latest }));
+    const stop = marketFeed().subscribe({ stream: "ticker", marketId }, (t) => {
+      latest = t;
+      p.request();
+    });
     return () => {
       p.cancel();
-      stops.forEach((stop) => stop());
+      stop();
     };
-  }, []);
-  return tickers;
+  }, [marketId]);
+  return state?.marketId === marketId ? state.ticker : null;
 }
 
 export interface MarketDetail {
