@@ -3,6 +3,7 @@
 import useProtocolEvents from "@/hooks/events/useProtocolEvents";
 import useOrderFills from "@/hooks/events/useOrderFills";
 import useAnnouncements from "@/hooks/events/useAnnouncements";
+import useAtlasEvents from "@/hooks/events/useAtlasEvents";
 
 /**
  * Mounts the chain-event subscriptions once, for the whole app.
@@ -20,5 +21,6 @@ export default function ProtocolEventListener() {
   useProtocolEvents();
   useOrderFills();
   useAnnouncements();
+  useAtlasEvents();
   return null;
 }

@@ -19,6 +19,7 @@ import {
   type NotificationRequest,
 } from "@/lib/notifications/taxonomy";
 import { deliver, setOpenHandler } from "@/lib/notifications/deliver";
+import { isRepeat, isStaleUpdate } from "@/lib/notifications/activity";
 import {
   setNotificationEmitter,
   type LocalNotification,
@@ -158,6 +159,7 @@ function loadStored(key: string): Notification[] {
         // left in the code to explain them. Deliberately not gated on the flag, so
         // it still cleans up after `src/lib/mock` has been deleted outright.
         .filter((n: Notification) => !n?.id?.startsWith("mock-"))
+        .filter((n: Notification) => !isStaleUpdate(n, Date.now()))
         .map((n: Notification) => ({
           ...n,
           category: categorise(n.actionType),
@@ -351,9 +353,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
    */
   const commitAndDeliver = useCallback(
     (incoming: Notification, announce: boolean) => {
-      const isSame = (n: Notification) =>
-        n.id === incoming.id ||
-        (n.title === incoming.title && n.body === incoming.body);
+      const isSame = (n: Notification) => isRepeat(n, incoming);
 
       if (listRef.current.some(isSame)) return;
 
@@ -587,7 +587,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
     /* Load this wallet's list, and carry over product updates that arrived in
        the moment before the wallet reconnected — they were raised into the
-       anonymous list and are not wallet-specific. */
+       anonymous list and are not wallet-specific. Moved, not copied: a copy left
+       behind came back, unread, on every load after the user had cleared it. */
+    const anon = loadStored(storageKey());
+    if (anon.some((n) => n.actionType === "product_update")) {
+      saveStored(
+        storageKey(),
+        anon.filter((n) => n.actionType !== "product_update"),
+      );
+    }
     setNotifications((prev) => {
       const stored = loadStored(storageKey(address));
       const carried = prev.filter(

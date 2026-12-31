@@ -156,6 +156,46 @@ export function sendOrderFilledNotification(
 }
 
 /**
+ * Something you did on the Perps tab went through. Quiet: the form already says
+ * so, and this keeps it in the history.
+ */
+export function sendPerpsNotification(title: string, body: string): void {
+  notify({
+    title,
+    body,
+    level: "success",
+    actionType: "trade_executed",
+    quiet: true,
+    link: { href: "/trade/perps", label: "Open" },
+  });
+}
+
+/** Loud: ATLAS did this, not you. No amounts, since it can reach a lock screen. */
+export function sendPerpsEventNotification(
+  kind: "liquidated" | "filled",
+  market: string,
+): void {
+  const link = { href: "/trade/perps", label: "Open" };
+  notify(
+    kind === "liquidated"
+      ? {
+          title: "Perps position liquidated",
+          body: `ATLAS liquidated your ${market} position.`,
+          level: "error",
+          actionType: "liquidation",
+          link,
+        }
+      : {
+          title: "Perps limit order filled",
+          body: `Your ${market} limit order was filled.`,
+          level: "success",
+          actionType: "order_filled",
+          link,
+        },
+  );
+}
+
+/**
  * A Kaleido product update or upgrade (an announcement row). Loud: it's news
  * the user didn't cause, so it gets the toast/OS treatment like any other
  * notification they haven't seen. The link, if any, is appended to the body.
