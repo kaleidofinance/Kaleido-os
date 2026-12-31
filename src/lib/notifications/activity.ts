@@ -83,6 +83,78 @@ export function describePlan(
   return { title, body, actionType };
 }
 
+/** Product updates go stale: past this age one is dropped from the panel. */
+export const UPDATE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+export const isStaleUpdate = (
+  n: { actionType?: string; timestamp: number },
+  now: number,
+): boolean =>
+  n.actionType === "product_update" && now - n.timestamp > UPDATE_MAX_AGE_MS;
+
+/** Two reports with the same words this close together are one event seen twice. */
+export const REPEAT_WINDOW_MS = 2 * 60 * 1000;
+
+interface Said {
+  id: string;
+  title: string;
+  body: string;
+  timestamp: number;
+}
+
+/**
+ * Whether `incoming` is something the panel already holds.
+ *
+ * Matching words used to be enough on their own, however old the match was, so
+ * the second identical swap, or the second fill of a recurring order, was never
+ * recorded while the first was still listed.
+ */
+export const isRepeat = (held: Said, incoming: Said): boolean =>
+  held.id === incoming.id ||
+  (held.title === incoming.title &&
+    held.body === incoming.body &&
+    Math.abs(incoming.timestamp - held.timestamp) < REPEAT_WINDOW_MS);
+
+export interface PerpFill {
+  marketId: number;
+  orderId?: string;
+  timestamp: number;
+  liquidity?: "maker" | "taker";
+  liquidation?: boolean;
+}
+
+export interface PerpEvent {
+  kind: "liquidated" | "filled";
+  marketId: number;
+}
+
+/**
+ * What happened to an ATLAS account while nobody was pressing buttons: a
+ * liquidation, or a waiting limit order that filled. One event per order however
+ * many pieces it filled in. Taker fills are the user's own trades and are
+ * recorded when they are made.
+ *
+ * `seen` is the newest fill already looked at; null means this browser is new to
+ * the wallet, so its history is a baseline and not news.
+ */
+export function newPerpEvents(
+  fills: readonly PerpFill[],
+  seen: number | null,
+): { events: PerpEvent[]; next: number } {
+  const next = fills.reduce((m, f) => Math.max(m, f.timestamp), seen ?? 0);
+  if (seen === null) return { events: [], next };
+  const found = new Map<string, PerpEvent>();
+  for (const f of fills) {
+    if (f.timestamp <= seen) continue;
+    if (f.liquidation) {
+      found.set(`l:${f.marketId}`, { kind: "liquidated", marketId: f.marketId });
+    } else if (f.liquidity === "maker") {
+      found.set(`f:${f.orderId ?? f.marketId}`, { kind: "filled", marketId: f.marketId });
+    }
+  }
+  return { events: [...found.values()], next };
+}
+
 /** Per-order fill counts this browser has already announced. */
 export type SeenFills = Record<string, number>;
 

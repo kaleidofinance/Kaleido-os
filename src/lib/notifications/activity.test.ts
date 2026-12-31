@@ -1,7 +1,7 @@
 /**
  * describePlan / newFills. Run: npx tsx src/lib/notifications/activity.test.ts
  */
-import { describePlan, newFills } from "./activity";
+import { describePlan, newFills, isRepeat, isStaleUpdate, newPerpEvents, type PerpFill } from "./activity";
 import { categorise } from "./taxonomy";
 import type { Intent } from "@/lib/v2/intents/types";
 
@@ -67,6 +67,32 @@ const row = (hash: string, fills: number, interval = 0) => ({ hash, fills, token
   const r = newFills([row("0xaa", 0)], { "0xaa": 0 });
   check("an unfilled order is not announced", r.filled.length === 0);
 }
+
+const HOUR = 3_600_000;
+const said = (id: string, timestamp: number, body = "Swap 1 USDC → EURC") => ({ id, title: "Swap confirmed", body, timestamp });
+check("the same words moments apart are one event", isRepeat(said("a", 0), said("b", 5_000)));
+check("the same swap an hour later is a new one", !isRepeat(said("a", 0), said("b", HOUR)));
+check("the same id is always the same one", isRepeat(said("a", 0), said("a", HOUR)));
+check("a two-month-old product update is stale", isStaleUpdate({ actionType: "product_update", timestamp: 0 }, 60 * 24 * HOUR));
+check("a fresh one is not", !isStaleUpdate({ actionType: "product_update", timestamp: 0 }, 24 * HOUR));
+check("an old liquidation is kept", !isStaleUpdate({ actionType: "liquidation", timestamp: 0 }, 60 * 24 * HOUR));
+
+const fill = (timestamp: number, extra: Partial<PerpFill> = {}): PerpFill => ({ marketId: 1, orderId: `o${timestamp}`, timestamp, liquidity: "taker", ...extra });
+{
+  const r = newPerpEvents([fill(5, { liquidation: true })], null);
+  check("a wallet's first look at ATLAS announces nothing", r.events.length === 0 && r.next === 5);
+}
+{
+  const r = newPerpEvents([fill(5, { liquidation: true }), fill(6, { liquidation: true }), fill(3, { marketId: 2, liquidation: true })], 4);
+  check("a liquidation in pieces is announced once", r.events.length === 1 && r.events[0].kind === "liquidated" && r.next === 6);
+}
+{
+  const m = { liquidity: "maker" as const, orderId: "x" };
+  const r = newPerpEvents([fill(5, m), fill(6, m), fill(7)], 4);
+  check("a waiting order that filled is announced once, a market trade isn't", r.events.length === 1 && r.events[0].kind === "filled");
+  check("nothing new, nothing said", newPerpEvents([fill(5, m), fill(7)], r.next).events.length === 0);
+}
+check("no fills yet starts the count at zero", newPerpEvents([], null).next === 0);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

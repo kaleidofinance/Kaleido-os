@@ -31,6 +31,7 @@ import {
   type Withdrawal,
 } from "@/lib/atlas/funding";
 import { KALEIDO_PERP_FEE_CAP_BPS } from "@/lib/atlas/config";
+import { sendPerpsNotification } from "@/lib/notifications/emit";
 import { sendCommand, sendEnable } from "@/lib/atlas/send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
 import {
@@ -125,6 +126,15 @@ function explain(e: unknown): string {
 }
 
 export type Outcome = { ok: true; text: string } | { ok: false; text: string };
+
+/** Keeps what went through in the notification panel, after the form has moved on. */
+const noted =
+  <A extends unknown[]>(title: string, work: (...a: A) => Promise<Outcome>) =>
+  async (...a: A): Promise<Outcome> => {
+    const out = await work(...a);
+    if (out.ok) sendPerpsNotification(title, out.text);
+    return out;
+  };
 
 export function useAtlasTrading() {
   const address = useWalletAddress();
@@ -558,5 +568,15 @@ export function useAtlasTrading() {
       return `${label} is on its way.`;
     });
 
-  return { address, chainId, step, move, open, cancel, close, collect, withdraw };
+  return {
+    address,
+    chainId,
+    step,
+    move,
+    open: noted("Perps order placed", open),
+    cancel: noted("Perps order cancelled", cancel),
+    close: noted("Perps position closed", close),
+    collect: noted("Perps margin returned", collect),
+    withdraw: noted("ATLAS withdrawal", withdraw),
+  };
 }
