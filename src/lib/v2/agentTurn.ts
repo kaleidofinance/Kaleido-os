@@ -257,6 +257,10 @@ const READ_LABELS: Record<string, (args: Record<string, unknown>) => string> = {
   getIntegrations: () => "Checked Kaleido's integrations",
   getProtocolCapabilities: () => "Checked what Kaleido supports here",
   researchSources: () => "Read the linked sources",
+  webSearch: (a) => {
+    const query = str(a.query);
+    return query ? `Searched the web for “${query}”` : "Searched the web";
+  },
   getDefiLlama: () => "Checked DefiLlama",
   scanDexMarket: () => "Scanned DEX markets",
   checkTokenSecurity: () => "Checked the token's security",
