@@ -22,6 +22,10 @@ const a = (id: number, ageDays: number): Announcement => ({
   check("marker advances to the newest id", r.nextSeen === 5);
 }
 {
+  const r = unseenAnnouncements([a(5, 1), a(4, 40)], 3, NOW);
+  check("a returning browser isn't told old news", r.show.map((x) => x.id).join() === "5" && r.nextSeen === 5);
+}
+{
   const r = unseenAnnouncements([a(5, 1), a(4, 2)], 5, NOW);
   check("nothing new → nothing shown", r.show.length === 0 && r.nextSeen === 5);
 }
