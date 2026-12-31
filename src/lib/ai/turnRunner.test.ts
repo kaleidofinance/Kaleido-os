@@ -55,7 +55,7 @@ const provider: ChatProvider = {
   });
   assert.equal(settled.outcome.kind, "answer");
   assert.equal(settled.context.failedOver, true);
-  assert.match(settled.response, /fallback-model answered this turn/);
+  assert.doesNotMatch(settled.response, /model|unavailable/i);
 
   // readOnly mode suppresses execute calls even if the model emitted one.
   const roSettled = await settleAgentTurn({

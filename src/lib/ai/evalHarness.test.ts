@@ -101,7 +101,7 @@ async function main() {
     requestId: "fo-1",
   });
   assert.equal(foSettled.context.failedOver, true);
-  assert.match(foSettled.response, /backup-model answered this turn/);
+  assert.doesNotMatch(foSettled.response, /model|unavailable/i);
 
   // 4. Content-blocked recovery classifies as non-retryable unavailable.
   const blocked = await recoverAgentTurn({

@@ -1,0 +1,30 @@
+.review {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--k-fs-sm);
+}
+.review > section {
+  /* Full height: the panel around it scrolls, not the form. */
+  flex: 1 0 auto;
+}
+.review p {
+  margin: 0;
+  color: var(--k-t2);
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--k-s2);
+  color: var(--k-t2);
+}
+.head button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--k-t1);
+  font: inherit;
+  cursor: pointer;
+}

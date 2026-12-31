@@ -55,7 +55,7 @@ import {
   useWalletChainHandle,
   useWalletChainId,
 } from "@/lib/wallet";
-import { atlas, loadAccount } from "./useAtlasAccount";
+import { atlas, freshQuote, loadAccount } from "@/lib/atlas/account";
 
 const ERC20 = [
   "function allowance(address,address) view returns (uint256)",
@@ -104,18 +104,6 @@ async function readRelay(requestId: string): Promise<{ state: RelayStatus; seen:
   } catch {
     return null;
   }
-}
-
-async function freshQuote(marketId: number): Promise<Quote> {
-  const [bbo, ticker] = await Promise.all([
-    atlas.call("atlas.getOrderBook", { marketId, depth: 200 }),
-    atlas.call("atlas.getTicker", { marketId }),
-  ]);
-  return {
-    bids: bbo.bids.map((l) => ({ price: Number(l.price), size: Number(l.size) })),
-    asks: bbo.asks.map((l) => ({ price: Number(l.price), size: Number(l.size) })),
-    mark: Number(ticker.markPrice ?? 0),
-  };
 }
 
 function explain(e: unknown): string {

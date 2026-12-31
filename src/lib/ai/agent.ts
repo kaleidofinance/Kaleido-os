@@ -9,6 +9,7 @@ import {
   type NetworkMode,
   type ReadCall,
 } from "./index";
+import { PERP_PROMPT, isPerpTool, runPerpRead } from "./perpTools";
 import { filterToolsForTurn } from "./toolCatalog";
 import { readKey } from "./readKey";
 import { capabilityPrompt, type CapabilitySnapshot } from "./capabilities";
@@ -98,6 +99,8 @@ export interface AgentInput {
   analysisMode?: "live";
   /** When true, strip all execute tools and forbid transaction proposals. */
   readOnly?: boolean;
+  /** Whether this wallet may trade ATLAS perps through Luca. */
+  perps?: boolean;
   /**
    * Text appended after the base prompt and the docs reference — the
    * normalizer's product facts, glossary and rules. Last, so its rules win
@@ -208,6 +211,7 @@ export async function runAgent(
       ? "READ-ONLY RESEARCH MODE: Do not call execute tools or propose signable transactions. Answer, analyze, and cite live reads or sourced research only."
       : null,
     input.systemAddendum ?? null,
+    input.perps ? PERP_PROMPT : null,
   ]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
@@ -316,6 +320,7 @@ export async function runAgent(
 
   const tools = filterToolsForTurn(input.capabilities, {
     readOnly: input.readOnly,
+    perps: input.perps,
   });
 
   /* One call site for the model, so every round streams or none does. Streaming
@@ -380,14 +385,16 @@ export async function runAgent(
         fresh.map(async (r) => {
           served.set(
             readKey(r.name, r.args),
-            await runReadTool(
+            await (input.perps && isPerpTool(r.name)
+              ? runPerpRead(r.name, r.args, scopedAddress)
+              : runReadTool(
               r.name,
               r.args,
               scopedChainId,
               scopedMainnetOnly,
               scopedNetworkMode,
               scopedAddress,
-            ),
+            )),
           );
         }),
       );

@@ -38,6 +38,9 @@ import { ARGUS_CHAIN_ID } from "@/lib/argus/addresses";
 import AgentSettings from "@/components/v2/AgentSettings";
 import AgentCards from "@/components/v2/AgentCards";
 import Answer from "@/components/v2/Answer";
+import dynamic from "next/dynamic";
+import { useAtlasAccess } from "@/hooks/atlas/useAtlasAccess";
+import { isPerpTalk, parsePerp, perpFromChat, proposePerp, type PerpAnswer } from "@/lib/atlas/luca";
 import PlanReview, { type SettledStep } from "@/components/v2/PlanReview";
 import ReceivePanel from "@/components/v2/ReceivePanel";
 import SwapRoute from "@/components/v2/SwapRoute";
@@ -180,7 +183,15 @@ import s from "./agent.module.css";
  * command is a valid way out and every panel also carries a Back control. The
  * one genuinely blocking step is signing, which PlanReview already owns.
  */
-type Panel = { kind: "idle" } | { kind: "plan" } | { kind: "receive" };
+type Panel =
+  | { kind: "idle" }
+  | { kind: "plan" }
+  | { kind: "perp" }
+  | { kind: "receive" };
+
+const PerpReview = dynamic(() => import("./_components/PerpReview"), {
+  ssr: false,
+});
 
 /**
  * Where the expanded/compact preference lives.
@@ -233,8 +244,15 @@ function historyForModel(
  * row is intentionally short and state-derived rather than a product catalogue.
  */
 
+/** What a perp answer adds to its message. */
+const perpExtras = (a: PerpAnswer): Partial<Msg> => {
+  const cards = localCards(a.cards ?? []);
+  return { ...(cards.length ? { cards } : {}), ...(a.proposal ? { perp: a.proposal } : {}) };
+};
+
 export default function AgentPage() {
   const { chainId, address } = useWalletV2();
+  const perpsAllowed = useAtlasAccess(address) === true;
   const activeAccount = useActiveAccount();
   const connectWallet = useConnectWallet();
   /* The exit request waiting on the Abstract wallet: set when the connect card
@@ -1585,7 +1603,31 @@ export default function AgentPage() {
         }).catch(() => {});
       };
 
-      const direct = isDirectInstruction(content);
+      /* Perps, for wallets that have them. A complete command is checked right here;
+         anything else about perps goes to the model, past the answers written for
+         swaps and loans. A bare "20 usdt" or "make it 5x" belongs to the trade
+         being discussed. */
+      const perp = perpsAllowed && !readOnlyMode ? parsePerp(content) : null;
+      if (perp) {
+        setPending(null);
+        note("Checked it against your ATLAS account and live prices");
+        log(`command:perp:${perp.action}`);
+        const answer = await proposePerp(perp, address, settings);
+        if (abort.signal.aborted) return;
+        say(answer.text, { via: "local", ...perpExtras(answer) });
+        return;
+      }
+      const perpTalk =
+        perpsAllowed &&
+        (isPerpTalk(content) ||
+          (!isQuestionShaped(content) &&
+            messages
+              .filter((m) => m.role === "user")
+              .slice(-3)
+              .some((m) => isPerpTalk(m.text)) &&
+            parseCommand(content, vocabulary, parseCtx).status !== "ok"));
+
+      const direct = isDirectInstruction(content) && !perpTalk;
       const slotReply = isSlotReply(
         content,
         (value) =>
@@ -1813,7 +1855,7 @@ export default function AgentPage() {
       const question = isQuestionShaped(content);
       /* Dynamic protocol questions are not stable FAQ/docs answers. Keep them
          on the server agent path so it can read current chain/provider state. */
-      const liveAnalysisRequest = isLiveAnalysisRequest(content);
+      const liveAnalysisRequest = perpTalk || isLiveAnalysisRequest(content);
       if (question) {
         const launchpads = launchpadAnswer(content, {
           chainId,
@@ -2165,7 +2207,9 @@ export default function AgentPage() {
              answer from the protocol's own text instead of reconstructing it
              from tool calls. Re-checked server-side like everything else that
              arrives from a client. */
-          ...(liveAnalysisRequest
+          ...(perpTalk
+            ? {}
+            : liveAnalysisRequest
             ? { analysisMode: "live" }
             : {
                 grounding: groundingFor(content, 2).map((g) => ({
@@ -2304,6 +2348,7 @@ export default function AgentPage() {
             ts: Date.now(),
             ...(plan.length ? { plan } : {}),
             ...(cards.length ? { cards } : {}),
+            perp: perpFromChat(data),
           };
           if (!live?.open) {
             say(response, extra);
@@ -2405,6 +2450,7 @@ export default function AgentPage() {
         via: res.status === 429 ? "local" : "model",
         plan: plan.length ? plan : undefined,
         cards: cards.length ? cards : undefined,
+        perp: perpFromChat(data),
       });
     } catch (err) {
       /*
@@ -2742,11 +2788,21 @@ export default function AgentPage() {
    * silently vanishes reads like a glitch. Nothing is on-chain to undo: a halted
    * plan's landed steps already have their own receipts.
    */
+  const onPerpDone = (text: string) => {
+    setPanel((p) => (p.kind === "perp" ? { kind: "idle" } : p));
+    setMessages((prev) => [
+      ...prev.map((m) => (m.perp ? { ...m, perp: undefined } : m)),
+      { role: "assistant" as const, text, via: "local" as const, ts: Date.now() },
+    ]);
+  };
+
   const cancelPlan = () => {
     const from = latest?.planFrom ?? 0;
     setMessages((prev) => [
       ...prev.map((m) =>
-        m === latest ? { ...m, plan: undefined, planFrom: undefined } : m,
+        m === latest
+          ? { ...m, plan: undefined, planFrom: undefined, perp: undefined }
+          : m,
       ),
       {
         role: "assistant" as const,
@@ -2910,6 +2966,15 @@ export default function AgentPage() {
               onHalt={onHalt}
               onComplete={onComplete}
               onCancel={() => setPanel({ kind: "idle" })}
+            />
+          </div>
+        ) : panel.kind === "perp" && latest?.perp && perpsAllowed ? (
+          <div className={s.panelScroll}>
+            <PerpReview
+              key={latest.ts}
+              proposal={latest.perp}
+              onDone={onPerpDone}
+              onBack={() => setPanel({ kind: "idle" })}
             />
           </div>
         ) : panel.kind === "receive" ? (
@@ -3178,14 +3243,14 @@ export default function AgentPage() {
 
               Hidden while a panel is open, because "Review 3 steps" above an open
               review is a button pointing at itself. */}
-          {plan && panel.kind === "idle" ? (
+          {(plan || latest?.perp) && panel.kind === "idle" ? (
             <div className={s.planRow}>
               <button
                 type="button"
                 className={s.ctaPlan}
-                onClick={() => setPanel({ kind: "plan" })}
+                onClick={() => setPanel({ kind: plan ? "plan" : "perp" })}
               >
-                {planLabel}
+                {plan ? planLabel : "Review and sign"}
               </button>
               <button
                 type="button"

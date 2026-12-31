@@ -1,3 +1,4 @@
+import { atlasAllows } from "@/lib/atlas/access";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getProvider,
@@ -335,7 +336,11 @@ export async function POST(request: NextRequest) {
          direct call is held to the same posture. Threads to the read tools
          (no testnet balance surfaced) and the system facts (no testnet
          steering). */
-      const agentInput = createAgentInput(body, turn, capabilities);
+      const perps = atlasAllows(turn.address);
+      const agentInput = {
+        ...createAgentInput(body, turn, capabilities),
+        ...(perps ? { perps } : {}),
+      };
       const safeLimits = agentInput.limits as { slippageBps: number };
       const userText = [
         agentInput.message,
@@ -355,6 +360,7 @@ export async function POST(request: NextRequest) {
           allowedActions: body.limits?.allowedActions,
           primaryProvider: provider,
           readOnly: agentInput.readOnly,
+          perps,
           quota,
           capabilities,
           startedAt,

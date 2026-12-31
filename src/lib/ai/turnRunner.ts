@@ -9,6 +9,8 @@ import { auditPlan, refusalText } from "./auditor";
 import type { CapabilitySnapshot } from "./capabilities";
 import { releaseModelRequest } from "./credits";
 import { planFromToolCalls } from "./fromToolCall";
+import { TRADE_PERP } from "./perpTools";
+import { perpRequest, proposePerp, type PerpAnswer } from "@/lib/atlas/luca";
 import type { JevRoute } from "./jev";
 import { serverPlanDeps } from "./planDeps";
 import {
@@ -54,6 +56,8 @@ export interface SettleTurnArgs {
   allowedActions?: unknown;
   primaryProvider?: ChatProvider | null;
   readOnly?: boolean;
+  /** Whether this wallet may trade ATLAS perps through Luca. */
+  perps?: boolean;
   quota: { used: number; quota: number; remaining: number; unmetered?: boolean };
   capabilities: CapabilitySnapshot;
   startedAt: number;
@@ -84,6 +88,7 @@ export async function settleAgentTurn(
     allowedActions,
     primaryProvider,
     readOnly = false,
+    perps = false,
     quota,
     capabilities,
     startedAt,
@@ -91,21 +96,33 @@ export async function settleAgentTurn(
     jev,
   } = args;
 
+  /* A perp isn't a transaction, so it never enters the plan. It becomes a filled-in
+     form, checked against the same limits. */
+  const perpCalls = result.executes.filter((c) => c.name === TRADE_PERP);
+  const executes = result.executes.filter((c) => c.name !== TRADE_PERP);
+  let perp: PerpAnswer | null = null;
+  if (perps && !readOnly && perpCalls.length > 0) {
+    const request = perpRequest(perpCalls[0].args);
+    perp =
+      executes.length > 0 || perpCalls.length > 1
+        ? { text: "I can prepare one perp trade at a time, on its own. Tell me which to start with." }
+        : request
+          ? await proposePerp(request, meterAddress, safeLimits as { maxPerAction?: unknown; maxPerDay?: unknown })
+          : { text: "I couldn't read that trade. Tell me the market, long or short, and how much to put in." };
+  }
   const reasoned = splitReasoning(result.text);
   const reply = splitCards(reasoned.text);
   const reasoning = reasoned.reasoning;
+  /* Logged, never said: which model answered isn't the user's concern. */
   const failedOver = Boolean(
     primaryProvider && result.provider !== primaryProvider.id,
   );
-  const fallbackNote = failedOver
-    ? `\n\n---\n\nNote: ${primaryProvider?.model ?? "the primary model"} was unavailable, so ${result.model} answered this turn.`
-    : "";
 
   let built: Awaited<ReturnType<typeof planFromToolCalls>>;
   let verdict: Awaited<ReturnType<typeof auditPlan>>;
   try {
     built = await planFromToolCalls(
-      readOnly ? [] : result.executes,
+      readOnly || perp ? [] : executes,
       chainId,
       serverPlanDeps(meterAddress, chainId),
       {
@@ -147,7 +164,7 @@ export async function settleAgentTurn(
       retryable: true,
     });
     return {
-      response: `${reply.text}${fallbackNote}\n\n---\n\nI worked that out, but couldn't prepare the steps to sign — try again, or use a direct command like \`swap 500 USDC to EURC\`.`,
+      response: `${reply.text}\n\n---\n\nI worked that out, but couldn't prepare the steps to sign — try again, or use a direct command like \`swap 500 USDC to EURC\`.`,
       context: {
         status: "build_error",
         requestId,
@@ -208,7 +225,7 @@ export async function settleAgentTurn(
         ) {
           try {
             const rebuilt = await planFromToolCalls(
-              result.executes,
+              executes,
               chainId,
               serverPlanDeps(meterAddress, chainId),
               { slippageBps: safeLimits.slippageBps, deadlineMin: 20 },
@@ -302,9 +319,12 @@ export async function settleAgentTurn(
         : classifyTurn(result, { kind: "answer" });
 
   return {
-    response: verdict.ok
-      ? `${reply.text}${fallbackNote}${buildNotes}${simNote}`
-      : `${reply.text}${fallbackNote}${buildNotes}\n\n---\n\n${refusalText(verdict)}`,
+    /* The model wrote its words before the trade was priced, so ours replace them. */
+    response: perp
+      ? perp.text
+      : verdict.ok
+      ? `${reply.text}${buildNotes}${simNote}`
+      : `${reply.text}${buildNotes}\n\n---\n\n${refusalText(verdict)}`,
     context: {
       plan: hasPlan ? built.plan : [],
       requestId,
@@ -312,7 +332,14 @@ export async function settleAgentTurn(
       provider: result.provider,
       model: result.model,
       failedOver,
-      ...(reply.cards.length ? { cards: reply.cards } : {}),
+      ...(perp
+        ? {
+            ...(perp.cards ? { cards: perp.cards } : {}),
+            ...(perp.proposal ? { perp: perp.proposal } : {}),
+          }
+        : reply.cards.length
+          ? { cards: reply.cards }
+          : {}),
       ...(reasoning ? { reasoning } : {}),
       reads: result.trace,
       audit: {
