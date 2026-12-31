@@ -252,9 +252,13 @@
   font-size: var(--k-fs-xs);
   color: var(--k-t2);
 }
-.pos {
+.pos,
+.negText {
   color: var(--k-pos);
   font-size: var(--k-fs-base);
+}
+.negText {
+  color: var(--k-neg);
 }
 /* A box on a phone, no box at all here. `display: contents` drops the wrapper out
    of the layout so its two children auto-place into the row's third and fourth
@@ -456,6 +460,15 @@
     /* Set, not inherited: a positive APY is tinted with --k-pos and the word
        "APY" is not itself the good news. */
     color: var(--k-t2);
+  }
+  /* Profit or loss: its sign and colour name it, and the percent goes under it. */
+  .cellPnl {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+  }
+  .cellPnl::before {
+    content: none;
   }
   .cellNone {
     display: none;

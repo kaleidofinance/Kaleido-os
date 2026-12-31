@@ -61,6 +61,10 @@ export interface Account {
   orders: WaitingOrder[];
   /** USDT left behind by closed positions and cancelled orders, by market. */
   leftover: Record<number, string>;
+  /** Every coin outside the market pools. */
+  cash: { symbol: string; place: "cross" | "staked"; total: string }[];
+  /** USDT in each market's own pool, before profit or loss. */
+  pooled: Record<number, string>;
   /** Markets where a separate margin pool holds something, open or not. */
   pools: number[];
   owner: boolean;
@@ -78,6 +82,8 @@ export const NO_ACCOUNT: Account = {
   positions: [],
   orders: [],
   leftover: {},
+  cash: [],
+  pooled: {},
   pools: [],
   owner: true,
   key: null,
@@ -152,6 +158,11 @@ export function readAccount(
         )
         .map((u) => [u.marketId, u.balance.total]),
     ),
+    cash: [
+      ...s.cross.balances.map((b) => ({ symbol: b.asset, place: "cross" as const, total: b.total })),
+      ...s.staked.map((b) => ({ symbol: b.asset, place: "staked" as const, total: b.total })),
+    ],
+    pooled: Object.fromEntries(s.isolated.map((u) => [u.marketId, u.balance.total])),
     pools: s.isolated
       .filter((u) => open.has(u.marketId) || Number(u.balance.total) !== 0)
       .map((u) => u.marketId),

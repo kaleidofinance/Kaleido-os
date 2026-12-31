@@ -13,6 +13,7 @@ import {
 } from "@/hooks/usePortfolio";
 import { useWalletV2 } from "@/hooks/v2/useWalletV2";
 import TokenIcon, { hasTokenIcon } from "@/components/v2/TokenIcon";
+import MarketIcon from "../trade/perps/_components/MarketIcon";
 import AvatarPicker from "./_components/AvatarPicker";
 import { Tabs, Overview, Tokens, SLICE, type TabId } from "./_components/PortfolioTabs";
 import { PointsTab, usePointsStanding, pointsTotal, referralLink } from "./_components/PointsTab";
@@ -59,9 +60,10 @@ const FOLD_CHIP: Record<GroupId, boolean> = {
   lending: false,
   borrowing: false,
   stable: false,
+  perps: false,
 };
 
-/** Row shared by all five group tables. */
+/** Row shared by all the group tables. */
 function PositionRow({ p, fold }: { p: Position; fold: boolean }) {
   const toneClass =
     p.state.tone === "bad" ? s.bad : p.state.tone === "warn" ? s.warn : "";
@@ -82,6 +84,8 @@ function PositionRow({ p, fold }: { p: Position; fold: boolean }) {
               </span>
             ))}
           </span>
+        ) : p.kind === "perp" ? (
+          <MarketIcon base={p.label} size={34} />
         ) : (
           <span className={`${s.icon} ${hasTokenIcon(p.label) ? s.iconArt : ""}`}>
             <TokenIcon
@@ -121,16 +125,29 @@ function PositionRow({ p, fold }: { p: Position; fold: boolean }) {
             column open under the rows above and below it; stacked, an "APY —" line
             is a label with nothing behind it, and most rows on this page have no
             rate at all. */}
-        <div
-          data-label="APY"
-          className={`${s.cell} ${s.cellApy} ${
-            p.apy === null ? s.cellNone : ""
-          } tabular`}
-        >
-          <span className={p.apy !== null && p.apy > 0 ? s.pos : s.cVal}>
-            {pct(p.apy)}
-          </span>
-        </div>
+        {p.kind === "perp" ? (
+          <div className={`${s.cell} ${s.cellApy} ${s.cellPnl} ${p.pnl ? "" : s.cellNone} tabular`}>
+            {p.pnl && (
+              <>
+                <span className={p.pnl.usd < 0 ? s.negText : s.pos}>
+                  {`${p.pnl.usd < 0 ? "−" : "+"}${usd(Math.abs(p.pnl.usd))}`}
+                </span>
+                {p.pnl.share && <span className={s.cSub}>{p.pnl.share.replace("-", "−")}</span>}
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            data-label="APY"
+            className={`${s.cell} ${s.cellApy} ${
+              p.apy === null ? s.cellNone : ""
+            } tabular`}
+          >
+            <span className={p.apy !== null && p.apy > 0 ? s.pos : s.cVal}>
+              {pct(p.apy)}
+            </span>
+          </div>
+        )}
         <span className={`${s.badge} ${toneClass}`}>{p.state.text}</span>
       </div>
     </>

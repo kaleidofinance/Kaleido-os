@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   useAtlasAccount,
   useAtlasMarkets,
@@ -39,10 +40,11 @@ const lastMarket = (): number => {
   }
 };
 
-/** Waits for ATLAS's list, then shows the market used last. */
+/** Waits for ATLAS's list, then shows the market the link named, or the one used last. */
 export default function PerpsMarkets() {
   const { data, isError } = useAtlasMarkets();
-  const [id, setId] = useState(lastMarket);
+  const asked = Number(useSearchParams().get("market"));
+  const [id, setId] = useState(() => asked || lastMarket());
   const list = data?.list ?? [];
   const market =
     list.find((m) => m.id === id) ??
