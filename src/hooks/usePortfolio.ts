@@ -2,6 +2,9 @@
 
 import { useMemo } from "react";
 import { ethers } from "ethers";
+import { useQuery } from "@tanstack/react-query";
+import { useAtlasAccess } from "@/hooks/atlas/useAtlasAccess";
+import { loadHoldings } from "@/lib/atlas/holdings";
 import { useWalletV2 } from "@/hooks/v2/useWalletV2";
 
 import { useStakingData } from "@/hooks/v2/useStakingData";
@@ -43,6 +46,7 @@ import { MOCK_DATA, MOCK_PORTFOLIO } from "@/lib/mock";
  *   Borrowing     collateral deposited, debt outstanding
  *   Stable        the kafUSD vault position and its unclaimed yield
  *   Staking & LP  stKLD, and concentrated liquidity positions
+ *   Perps         the ATLAS account, only for wallets Kaleido shows ATLAS to
  *
  * Double counting is the failure mode a portfolio page dies of, so ownership is
  * decided once, here. kafUSD and stKLD are ERC20s the wallet holds and would
@@ -91,7 +95,8 @@ export type PositionKind =
   | "staking"
   | "liquidity"
   | "vault"
-  | "yield";
+  | "yield"
+  | "perp";
 
 export type StateTone = "ok" | "warn" | "bad";
 
@@ -113,6 +118,8 @@ export interface Position {
   valueUsd: number | null;
   /** Annualised rate as a percentage, e.g. 14.2. Null where not applicable. */
   apy: number | null;
+  /** Perps rows only: shown where other rows have a rate. Null for one that has none. */
+  pnl?: { usd: number; share: string | null } | null;
   state: PositionState;
   /** Where to manage this position (a liquidity row opens its card on
    *  /pool/positions). Rows without one are read-only. */
@@ -122,7 +129,7 @@ export interface Position {
   chainId?: number;
 }
 
-export type GroupId = "wallet" | "lending" | "borrowing" | "stable" | "staking";
+export type GroupId = "wallet" | "lending" | "borrowing" | "stable" | "staking" | "perps";
 
 export interface PositionGroup {
   id: GroupId;
@@ -164,7 +171,7 @@ export interface Alert {
 }
 
 export interface Portfolio {
-  /** Sum of the five group subtotals. Null until something is measurable. */
+  /** Sum of the group subtotals. Null until something is measurable. */
   netValue: number | null;
   /**
    * True when at least one position could not be priced, so `netValue` is a
@@ -845,6 +852,32 @@ export const usePortfolio = (): Portfolio => {
     priceOf,
   ]);
 
+  const perpsShown = useAtlasAccess(address) === true;
+  const perps = useQuery({
+    queryKey: ["atlas-portfolio", address?.toLowerCase()],
+    enabled: !!address && perpsShown,
+    refetchInterval: 20_000,
+    /* The interval is the retry. More would keep the whole page loading. */
+    retry: false,
+    queryFn: () => loadHoldings(address!),
+  });
+  const perpsGroup = useMemo<PositionGroup | null>(() => {
+    if (!perpsShown) return null;
+    const rows = perps.data?.rows ?? [];
+    /* Unread is unknown, not empty: the total is then a floor. */
+    const unread = perps.isError && !perps.data;
+    const { subtotalUsd, unpriced } = sumRows(rows);
+    return {
+      id: "perps",
+      title: "Perps",
+      subtotalUsd: perps.data ? subtotalUsd : null,
+      unpriced: perps.data ? unpriced : ["ATLAS"],
+      rows,
+      empty: unread ? "ATLAS isn't answering. Trying again soon." : "No perp positions or ATLAS balance.",
+      href: "/trade/perps",
+    };
+  }, [perpsShown, perps.data, perps.isError]);
+
   const groups = useMemo<PositionGroup[]>(() => {
     if (!address) return [];
     /* Every group, every time — including the empty ones. Wallet, Lending and
@@ -859,6 +892,7 @@ export const usePortfolio = (): Portfolio => {
       borrowingGroup,
       stableGroup,
       stakingGroup,
+      ...(perpsGroup ? [perpsGroup] : []),
     ];
   }, [
     address,
@@ -867,6 +901,7 @@ export const usePortfolio = (): Portfolio => {
     borrowingGroup,
     stableGroup,
     stakingGroup,
+    perpsGroup,
   ]);
 
   // --- Derived totals ---------------------------------------------------
@@ -983,6 +1018,8 @@ export const usePortfolio = (): Portfolio => {
       });
     }
 
+    out.push(...(perps.data?.alerts ?? []));
+
     const order: Record<AlertSeverity, number> = {
       critical: 0,
       warning: 1,
@@ -997,6 +1034,7 @@ export const usePortfolio = (): Portfolio => {
     stakingGroup,
     unclaimedYieldUsd,
     userRewards,
+    perps.data,
   ]);
 
   return {
@@ -1011,7 +1049,10 @@ export const usePortfolio = (): Portfolio => {
     walletHoldings: holdings,
     walletUnread: unreadHoldings,
     walletLoading,
-    refresh: refreshWallet,
+    refresh: () => {
+      refreshWallet();
+      if (perpsShown) void perps.refetch();
+    },
     isLoading:
       Boolean(address) &&
       (stableLoading ||
@@ -1019,7 +1060,8 @@ export const usePortfolio = (): Portfolio => {
         lenderLoading ||
         borrowLoading ||
         walletLoading ||
-        pricesLoading),
+        pricesLoading ||
+        perps.isLoading),
     /*
      * Demo mode: the whole aggregate at once, rather than per-input.
      *

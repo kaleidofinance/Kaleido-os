@@ -37,6 +37,7 @@ export const SLICE: Record<string, string> = {
   borrowing: "#f0b64a",
   stable: "#b18cff",
   staking: "#ff7a90",
+  perps: "#4cc3ff",
 };
 
 /**

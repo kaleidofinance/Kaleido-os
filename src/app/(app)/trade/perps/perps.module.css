@@ -160,9 +160,10 @@
   line-height: 1;
   letter-spacing: -0.02em;
 }
-.icon > svg:not([width="20"]) {
-  width: 13px;
-  height: 13px;
+/* A mark on a disc has no size of its own; a full logo does. */
+.icon > svg[width="1em"] {
+  width: 65%;
+  height: 65%;
 }
 .label {
   overflow: hidden;

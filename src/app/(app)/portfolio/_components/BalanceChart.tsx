@@ -187,7 +187,7 @@ export default function BalanceChart({
         </span>
       ) : (
         <div className={t.balNone}>
-          {symbols.length === 0 ? "Your holdings are stable — the value is flat." : "Loading the chart…"}
+          {symbols.length === 0 ? "Your tokens are stablecoins, so there's no price line to draw." : "Loading the chart…"}
         </div>
       )}
     </div>

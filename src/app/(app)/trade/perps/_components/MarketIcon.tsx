@@ -3,6 +3,8 @@ import TokenBTC from "@web3icons/react/icons/tokens/TokenBTC";
 import TokenETH from "@web3icons/react/icons/tokens/TokenETH";
 import TokenHYPE from "@web3icons/react/icons/tokens/TokenHYPE";
 import TokenSOL from "@web3icons/react/icons/tokens/TokenSOL";
+import TokenUSDC from "@web3icons/react/icons/tokens/TokenUSDC";
+import TokenUSDT from "@web3icons/react/icons/tokens/TokenUSDT";
 import TokenXRP from "@web3icons/react/icons/tokens/TokenXRP";
 import TokenZEC from "@web3icons/react/icons/tokens/TokenZEC";
 import { LuDroplet, LuMemoryStick } from "react-icons/lu";
@@ -17,6 +19,8 @@ const COINS: Record<string, typeof TokenBTC> = {
   HYPE: TokenHYPE,
   SOL: TokenSOL,
   XRP: TokenXRP,
+  USDC: TokenUSDC,
+  USDT: TokenUSDT,
   ZEC: TokenZEC,
 };
 
@@ -52,26 +56,28 @@ const DISCS: Record<string, [string, string, ReactNode]> = {
 };
 
 /** The market's logo. Decorative: its ticker is always printed beside it. */
-export default function MarketIcon({ base }: { base: string }) {
+export default function MarketIcon({ base, size = 20 }: { base: string; size?: number }) {
+  /* Marks and letters are drawn for 20px and scale from there. */
+  const box = size === 20 ? undefined : { width: size, height: size, fontSize: size * 0.45 };
   const Coin = Object.hasOwn(COINS, base) ? COINS[base] : null;
   if (Coin)
     return (
-      <span className={s.icon} aria-hidden>
-        <Coin size={20} variant="background" />
+      <span className={s.icon} style={box} aria-hidden>
+        <Coin size={size} variant="background" />
       </span>
     );
   if (Object.hasOwn(FILES, base))
     return (
-      <span className={s.icon} aria-hidden>
+      <span className={s.icon} style={box} aria-hidden>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={FILES[base]} alt="" width={20} height={20} />
+        <img src={FILES[base]} alt="" width={size} height={size} />
       </span>
     );
   const [background, color, mark] = Object.hasOwn(DISCS, base)
     ? DISCS[base]
     : ["var(--k-line2)", "var(--k-t1)", base.slice(0, 2)];
   return (
-    <span className={s.icon} style={{ background, color }} aria-hidden>
+    <span className={s.icon} style={{ background, color, ...box }} aria-hidden>
       {mark}
     </span>
   );

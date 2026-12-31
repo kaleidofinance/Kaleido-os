@@ -23,6 +23,8 @@ import {
   relayStatus,
   type FundingRequest,
 } from "./funding";
+import { perpAlerts, perpRows } from "./holdings";
+import type { PerpMarket } from "./marketData";
 import { sendCommand, sendEnable } from "./send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "./signing";
 import {
@@ -386,11 +388,45 @@ async function terms() {
   await no("another site is refused", client(hash, "https://example.com/terms.md"));
 }
 
+function holdings() {
+  console.log("\nWhat Portfolio shows");
+  const cash = (total: string, asset = "USDT", place = "cross") => ({ place, asset, assetId: asset === "USDT" ? 1 : 9, total, available: total, held: "0" });
+  const pos = (marketId: number, size: string, pnl: string | undefined, margin: string | undefined, marginMode = "isolated") => ({ marketId, symbol: "X", size, entryPrice: "98000", marginMode, unrealizedPnl: pnl, isolatedMargin: margin });
+  const state = (over: object) =>
+    ({ asOf: 0, staked: [], terms: null, walletState: "active", stpLevel: "account", cross: { balances: [cash("100")], positions: [] }, isolated: [], ...over }) as unknown as AccountState;
+  const unit = (marketId: number, total: string, position?: object) => ({ marketId, symbol: "X", balance: cash(total, "USDT", "isolated"), ...(position ? { position } : {}) });
+  const markets = [{ id: 1, base: "BTC", decimals: 0 }, { id: 2, base: "ETH", decimals: 1 }] as PerpMarket[];
+  const sum = (rows: { valueUsd: number | null }[]) => rows.reduce((t, r) => t + (r.valueUsd ?? 0), 0);
+  const order = { orderId: "perp:2:9", accountAddress: ME, marketId: 2, side: "buy", price: "1", size: "1", filledSize: "0", remainingSize: "1" } as unknown as Order;
+
+  const open = readAccount(ME, state({ isolated: [unit(1, "50", pos(1, "0.0025", "-3.21", "50")), unit(2, "20")] }), null);
+  const rows = perpRows(open, markets, {});
+  near("the rows add up to cash, margin and profit or loss", sum(rows), 100 + 50 - 3.21 + 20, 1e-9);
+  eq("a position counts its margin, not its full size", rows[0].valueUsd, 50 - 3.21);
+  check("it names the side and entry", rows[0].sublabel === "Long from 98,000" && rows[0].amount === "0.0025 BTC", `${rows[0].sublabel} ${rows[0].amount}`);
+  check("with its loss", rows[0].pnl?.usd === -3.21 && rows[0].pnl.share === "-6.4%", JSON.stringify(rows[0].pnl));
+  check("money left behind has its own row", rows[1].label === "ETH" && rows[1].state.text === "Move it back");
+  eq("a waiting order's margin says so", perpRows(readAccount(ME, state({ isolated: [unit(2, "20")] }), null, [order]), markets, {})[0].state.text, "Waiting");
+  const both = perpRows(readAccount(ME, state({ isolated: [unit(1, "50", pos(1, "-1", "2", "50")), unit(2, "0")] }), null, [{ ...order, marketId: 1 }]), markets, {});
+  near("an order beside a position isn't counted twice", sum(both), 152, 1e-9);
+  check("a short says short", both[0].sublabel.startsWith("Short"));
+  near("shared margin isn't counted twice", sum(perpRows(readAccount(ME, state({ cross: { balances: [cash("100")], positions: [pos(1, "1", "5", undefined, "cross")] } }), null), markets, {})), 105, 1e-9);
+  const dark = perpRows(readAccount(ME, state({ isolated: [unit(1, "50", pos(1, "1", undefined, "50"))] }), null), markets, {})[0];
+  check("an unknown profit is unknown, not zero", dark.valueUsd === null && dark.pnl === null);
+  const zro = readAccount(ME, state({ staked: [cash("10", "ZRO", "staked")] }), null);
+  near("a staked coin counts at its price", sum(perpRows(zro, markets, { ZRO: 0.5 })), 105, 1e-9);
+  eq("without a price it is unknown", perpRows(zro, markets, {})[1].valueUsd, null);
+  eq("a wallet ATLAS never saw has no rows", perpRows(NO_ACCOUNT, markets, {}).length, 0);
+  const at = (pnl: string) => perpAlerts(readAccount(ME, state({ isolated: [unit(1, "50", pos(1, "1", pnl, "50"))] }), null), markets)[0]?.severity;
+  check("it warns as the margin runs out", at("-29") === undefined && at("-30") === "warning" && at("-40") === "critical" && at("40") === undefined);
+}
+
 async function main() {
   orders();
   limits();
   accounts();
   money();
+  holdings();
   await signing();
   await sending();
   await terms();
