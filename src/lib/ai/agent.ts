@@ -10,6 +10,16 @@ import {
   type ReadCall,
 } from "./index";
 import { PERP_PROMPT, isPerpTool, runPerpRead } from "./perpTools";
+import {
+  WEB_SEARCH,
+  WEB_SEARCH_TOOL,
+  runWebSearch,
+  safeLinks,
+  webSearchOn,
+  webSearchPrompt,
+  type WebAnswer,
+  type WebSource,
+} from "./webSearch";
 import { filterToolsForTurn, isExecuteTool } from "./toolCatalog";
 import { GAVE_UP, NUDGE, liftCalls, onlyAnnounces } from "./unfinished";
 import { readKey } from "./readKey";
@@ -135,6 +145,8 @@ export interface AgentRun extends ChatResult {
    * logAgentTurn — as the two numbers that say how hard the turn worked.
    */
   rounds: number;
+  /** Pages a web search returned, best first. Listed under the answer. */
+  sources?: WebSource[];
 }
 
 /**
@@ -205,6 +217,8 @@ export async function runAgent(
      to be in front of the current message or the round-trips would interleave
      with them and the model would read the tool results as answering an older
      question. */
+  const canSearch = webSearchOn() && Boolean(scopedAddress);
+  const web = canSearch && input.maxReadRounds !== 0;
   const systemFinal = [
     systemWithDocs,
     input.capabilities ? capabilityPrompt(input.capabilities) : null,
@@ -213,6 +227,10 @@ export async function runAgent(
       : null,
     input.systemAddendum ?? null,
     input.perps ? PERP_PROMPT : null,
+    web ? webSearchPrompt() : null,
+    canSearch && !web
+      ? "News, why a price moved, or any recent fact from outside Kaleido: reply with exactly the word ESCALATE."
+      : null,
   ]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
@@ -319,10 +337,17 @@ export async function runAgent(
     });
   }
 
-  const tools = filterToolsForTurn(input.capabilities, {
-    readOnly: input.readOnly,
-    perps: input.perps,
-  });
+  let tools = [
+    ...filterToolsForTurn(input.capabilities, {
+      readOnly: input.readOnly,
+      perps: input.perps,
+    }),
+    ...(web ? [WEB_SEARCH_TOOL] : []),
+  ];
+  /* Set once this turn has read text from outside Kaleido. That text may try to
+     give orders, so from then on no trade can be proposed. */
+  let outside = false;
+  const sources: WebSource[] = [];
 
   /* One call site for the model, so every round streams or none does. Streaming
      is chosen per turn rather than per provider: the caller asking for deltas is
@@ -341,7 +366,7 @@ export async function runAgent(
     const lifted = liftCalls(reply.text, names);
     if (!lifted.calls.length) return reply;
     const reads = lifted.calls.filter((c) => !isExecuteTool(c.name));
-    if (reads.length < lifted.calls.length) writtenTrade = true;
+    if (reads.length < lifted.calls.length && !outside) writtenTrade = true;
     return { ...reply, text: lifted.text, reads: [...reply.reads, ...reads] };
   };
 
@@ -411,11 +436,15 @@ export async function runAgent(
         fresh.map(async (r) => {
           served.set(
             readKey(r.name, r.args),
-            await (input.perps && isPerpTool(r.name)
+            await (web && r.name === WEB_SEARCH
+              ? runWebSearch(r.args, scopedAddress)
+              : input.perps && isPerpTool(r.name)
               ? runPerpRead(r.name, r.args, scopedAddress)
               : runReadTool(
               r.name,
-              r.args,
+              outside && r.name === "researchSources"
+                ? { urls: safeLinks(r.args.urls, input.message, sources) }
+                : r.args,
               scopedChainId,
               scopedMainnetOnly,
               scopedNetworkMode,
@@ -432,6 +461,16 @@ export async function runAgent(
          announced when nothing was fresh, because that frame is also what tells
          the client this prose was preamble; withholding it would leave a
          paragraph sitting in the reply that the saved version does not contain. */
+      if (fresh.some((r) => r.name === WEB_SEARCH || r.name === "researchSources")) {
+        outside = true;
+        tools = tools.filter((t) => t.kind !== "execute");
+        for (const r of fresh) {
+          if (r.name !== WEB_SEARCH) continue;
+          const found = (served.get(readKey(r.name, r.args)) as WebAnswer).results ?? [];
+          for (const f of found)
+            if (!sources.some((s) => s.url === f.url)) sources.push({ title: f.title, url: f.url });
+        }
+      }
       const ran = fresh.map((r) => ({ name: r.name, args: r.args }));
       trace.push(...ran);
       events?.onReads?.(ran);
@@ -471,12 +510,25 @@ export async function runAgent(
     result = await ask();
   }
 
+  /* A trade the model names anyway is dropped, whatever tools it was offered. */
+  if (outside && result.executes.length > 0)
+    result = {
+      ...result,
+      executes: [],
+      text: result.text.trim() || "I've read the sources. Tell me the trade you want in your next message and I'll prepare it.",
+    };
   if (roundCap > 0) {
     while (nudges < 2 && unfinished()) await nudge();
+    if (outside && result.executes.length > 0) result = { ...result, executes: [] };
     if (unfinished()) result = { ...result, text: GAVE_UP };
   }
 
-  return { ...result, trace, rounds };
+  return {
+    ...result,
+    trace,
+    rounds,
+    ...(sources.length && result.text !== GAVE_UP ? { sources } : {}),
+  };
 }
 
 /**

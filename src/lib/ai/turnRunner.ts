@@ -10,6 +10,7 @@ import type { CapabilitySnapshot } from "./capabilities";
 import { releaseModelRequest } from "./credits";
 import { planFromToolCalls } from "./fromToolCall";
 import { TRADE_PERP } from "./perpTools";
+import { sourceList } from "./webSearch";
 import { perpRequest, proposePerp, type PerpAnswer } from "@/lib/atlas/luca";
 import type { JevRoute } from "./jev";
 import { serverPlanDeps } from "./planDeps";
@@ -323,7 +324,7 @@ export async function settleAgentTurn(
     response: perp
       ? perp.text
       : verdict.ok
-      ? `${reply.text}${buildNotes}${simNote}`
+      ? `${reply.text}${sourceList(result.sources)}${buildNotes}${simNote}`
       : `${reply.text}${buildNotes}\n\n---\n\n${refusalText(verdict)}`,
     context: {
       plan: hasPlan ? built.plan : [],
