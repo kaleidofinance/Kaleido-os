@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAtlasPrices } from "@/hooks/atlas/useAtlasAccount";
 import { groupMarkets, percent, price, type PerpMarket } from "@/lib/atlas/marketData";
+import MarketIcon from "./MarketIcon";
 import s from "../perps.module.css";
 
 const tone = (v: string | undefined) =>
@@ -82,6 +83,7 @@ export default function MarketPicker({
         aria-label={`Market: ${market.name}. Change market`}
         onClick={() => (open ? close() : setOpen(true))}
       >
+        <MarketIcon base={market.base} />
         <span className={s.base}>{market.base}</span>
         <span className={`${s.num} ${tone(change)}`}>{percent(change)}</span>
         {held.length > 0 && <span>{held.length} open</span>}
@@ -118,7 +120,8 @@ export default function MarketPicker({
                     aria-current={m.id === market.id}
                     onClick={() => pick(m.id)}
                   >
-                    <span>
+                    <MarketIcon base={m.base} />
+                    <span className={s.label}>
                       <span className={s.base}>{m.base}</span>
                       {m.name !== m.base && <span className={s.sub}>{m.name}</span>}
                     </span>
