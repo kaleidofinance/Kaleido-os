@@ -19,7 +19,7 @@ export default function OrderRows({
     <ul className={s.orders}>
       {orders.map((o) => {
         const m = markets.find((x) => x.id === o.marketId);
-        const name = `${o.side === "long" ? "Long" : "Short"} ${Number(o.size)} ${m?.base ?? ""}`;
+        const name = `${o.closing ? "Closing" : o.side === "long" ? "Long" : "Short"} ${Number(o.size)} ${m?.base ?? ""}`;
         const at = price(o.price, m?.decimals ?? 2);
         return (
           <li key={`${o.marketId}:${o.seq}`}>
@@ -36,7 +36,7 @@ export default function OrderRows({
               </button>
             </div>
             <span className={`${s.text} ${s.num}`}>
-              Waiting at {at}
+              {o.closing ? "On offer at" : "Waiting at"} {at}
               {Number(o.filled) > 0 && `, ${Number(o.filled)} filled`}
             </span>
           </li>

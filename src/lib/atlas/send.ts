@@ -1,5 +1,5 @@
-import type { AtlasMethods, Statement } from "./api.generated";
-import { AtlasError, type AtlasClient, type WriteOutcome } from "./client";
+import type { Statement } from "./api.generated";
+import { AtlasError, type AtlasClient, type AtlasMethods, type WriteOutcome } from "./client";
 
 /**
  * Sending a signed command and finding out what really happened to it.

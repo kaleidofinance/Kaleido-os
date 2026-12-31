@@ -92,6 +92,10 @@ const fill = (timestamp: number, extra: Partial<PerpFill> = {}): PerpFill => ({ 
   check("a waiting order that filled is announced once, a market trade isn't", r.events.length === 1 && r.events[0].kind === "filled");
   check("nothing new, nothing said", newPerpEvents([fill(5, m), fill(7)], r.next).events.length === 0);
 }
+{
+  const r = newPerpEvents([fill(5, { origin: "stop_loss", liquidity: "taker", orderId: "s" }), fill(6, { origin: "stop_loss", liquidity: "maker", orderId: "s" })], 4);
+  check("a stop loss that fired is announced once, as one", r.events.length === 1 && r.events[0].kind === "stop_loss");
+}
 check("no fills yet starts the count at zero", newPerpEvents([], null).next === 0);
 
 console.log(`\n${passed} passed, ${failed} failed`);

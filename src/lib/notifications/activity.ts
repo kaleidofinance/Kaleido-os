@@ -121,16 +121,18 @@ export interface PerpFill {
   timestamp: number;
   liquidity?: "maker" | "taker";
   liquidation?: boolean;
+  /** Set when ATLAS sent the order itself. */
+  origin?: "entry" | "take_profit" | "stop_loss";
 }
 
 export interface PerpEvent {
-  kind: "liquidated" | "filled";
+  kind: "liquidated" | "filled" | "take_profit" | "stop_loss";
   marketId: number;
 }
 
 /**
  * What happened to an ATLAS account while nobody was pressing buttons: a
- * liquidation, or a waiting limit order that filled. One event per order however
+ * liquidation, a take profit or stop loss, or a waiting limit order that filled. One event per order however
  * many pieces it filled in. Taker fills are the user's own trades and are
  * recorded when they are made.
  *
@@ -148,6 +150,8 @@ export function newPerpEvents(
     if (f.timestamp <= seen) continue;
     if (f.liquidation) {
       found.set(`l:${f.marketId}`, { kind: "liquidated", marketId: f.marketId });
+    } else if (f.origin === "take_profit" || f.origin === "stop_loss") {
+      found.set(`f:${f.orderId ?? f.marketId}`, { kind: f.origin, marketId: f.marketId });
     } else if (f.liquidity === "maker") {
       found.set(`f:${f.orderId ?? f.marketId}`, { kind: "filled", marketId: f.marketId });
     }

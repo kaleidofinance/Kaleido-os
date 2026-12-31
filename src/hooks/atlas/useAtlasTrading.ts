@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ethers, type Signer } from "ethers";
 import { providerForChain } from "@/config/provider";
-import type { SymbolInfo } from "@/lib/atlas/api.generated";
+import type { AdvancedOrder, SymbolInfo } from "@/lib/atlas/api.generated";
 import {
   bindInstructionKey,
   cancelAllOrders,
@@ -30,10 +30,10 @@ import {
   type TopUp,
   type Withdrawal,
 } from "@/lib/atlas/funding";
-import { KALEIDO_PERP_FEE_CAP_BPS } from "@/lib/atlas/config";
+import { KALEIDO_PERP_FEE_BPS, KALEIDO_PERP_FEE_CAP_BPS } from "@/lib/atlas/config";
 import { sendPerpsNotification } from "@/lib/notifications/emit";
 import { sendCommand, sendEnable } from "@/lib/atlas/send";
-import { buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
+import { buildAdvanced, buildReadPermit, buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
 import {
   cancelWaiting,
   closeOrder,
@@ -41,12 +41,26 @@ import {
   openOrder,
   planOpen,
   refusal,
+  viaKaleido,
   type Account,
   type OpenPlan,
   type OpenPosition,
   type Quote,
   type WaitingOrder,
 } from "@/lib/atlas/trade";
+import {
+  cancelTpSl,
+  changes,
+  createTpSl,
+  exitsFor,
+  noteFrom,
+  planExits,
+  rejection,
+  updateTpSl,
+  type ExitNote,
+  type ExitState,
+  type Exits,
+} from "@/lib/atlas/tpsl";
 import {
   getWalletSigner,
   useSwitchWalletChain,
@@ -84,6 +98,18 @@ function savedMove(wallet: string): Move | null {
   }
 }
 
+const noteKey = (wallet: string) => `kaleido-atlas-exits:${wallet.toLowerCase()}`;
+function savedNote(wallet: string): ExitNote | null {
+  try {
+    const n = JSON.parse(localStorage.getItem(noteKey(wallet)) ?? "null") as ExitNote | null;
+    return n && /^\d+$/.test(n.nonce) && n.set ? n : null;
+  } catch {
+    return null;
+  }
+}
+const omsNonce = async (wallet: string) =>
+  (await atlas.call("atlas.getOmsNonce", { signerAddress: wallet.toLowerCase() })).gaplessNonce;
+
 export async function fetchFunding(r: FundingRequest): Promise<unknown> {
   const res = await fetch("/api/atlas/relay/quote", {
     method: "POST",
@@ -113,7 +139,11 @@ function explain(e: unknown): string {
   return (err?.shortMessage ?? err?.message ?? "Something went wrong.").slice(0, 220);
 }
 
-export type Outcome = { ok: true; text: string } | { ok: false; text: string };
+/** `warn`: it went through, but part of what was asked did not. */
+export type Outcome = { ok: true; text: string; warn?: boolean } | { ok: false; text: string };
+
+const exitText = (e: Exits) =>
+  `${[e.tp && `Take profit at ${e.tp}`, e.sl && `${e.tp ? "s" : "S"}top loss at ${e.sl}`].filter(Boolean).join(", ")}.`;
 
 /** Keeps what went through in the notification panel, after the form has moved on. */
 const noted =
@@ -134,6 +164,7 @@ export function useAtlasTrading() {
   const [step, setStep] = useState<string | null>(null);
   const [move, setMoveState] = useState<Move | null>(null);
   const busy = useRef(false);
+  const [note, setNoteState] = useState<ExitNote | null>(null);
   const lastStamp = useRef(BigInt(0));
   /* The last nonce we know ATLAS accepted. Its own reads lag a little behind. */
   const used = useRef<Record<string, bigint>>({});
@@ -153,10 +184,27 @@ export function useAtlasTrading() {
     if (live.current.address?.toLowerCase() === wallet.toLowerCase()) setMoveState(m);
   }, []);
 
+  const saveNote = useCallback((wallet: string, n: ExitNote) => {
+    try {
+      localStorage.setItem(noteKey(wallet), JSON.stringify(n));
+    } catch {
+      /* Private mode: after a reload the user presses Check instead. */
+    }
+    if (live.current.address?.toLowerCase() === wallet.toLowerCase()) setNoteState(n);
+  }, []);
+  useEffect(() => setNoteState(address ? savedNote(address) : null), [address]);
+  const { data: exitNonce } = useQuery({
+    queryKey: ["atlas-exits", address?.toLowerCase()],
+    enabled: !!address,
+    refetchInterval: 20_000,
+    queryFn: () => omsNonce(address!),
+  });
+
   const refresh = useCallback(
     () =>
       Promise.all([
         queries.invalidateQueries({ queryKey: ["atlas-account"] }),
+        queries.invalidateQueries({ queryKey: ["atlas-exits"] }),
         queries.invalidateQueries({ queryKey: ["atlas-wallet-funds"] }),
       ]),
     [queries],
@@ -293,6 +341,115 @@ export function useAtlasTrading() {
     };
   };
 
+  /** ATLAS's own key for closing positions by itself, allowed by the user the first time. */
+  const allowClosing = async (wallet: string, a: Account): Promise<{ key: string; asked: boolean }> => {
+    const read = () => atlas.call("atlas.getOmsDelegateKey", { accountAddress: wallet.toLowerCase() });
+    const { omsDelegateKey, status } = await read();
+    const key = ethers.computeAddress(omsDelegateKey).toLowerCase();
+    const has = a.helpers.find((h) => h.address === key);
+    const asked = !has || has.feeCapBps < Number(KALEIDO_PERP_FEE_BPS);
+    if (asked)
+      await command(
+        wallet,
+        a,
+        "owner",
+        bindInstructionKey({
+          account: wallet,
+          instructionKey: key,
+          scope: "reduceOnly",
+          builderFeeCapBps: { perp: KALEIDO_PERP_FEE_CAP_BPS, spot: "0" },
+          statements: [],
+          nonceMode: "increasing",
+        }),
+        "Allow ATLAS to close positions for you",
+      );
+    else if (status === "bound") return { key, asked };
+    setStep("Turning on automatic closing…");
+    for (let i = 0; i < 30; i++) {
+      if ((await read().catch(() => null))?.status === "bound") return { key, asked };
+      await sleep(1_000);
+    }
+    throw new Error(refusal({ code: -11111 }));
+  };
+
+  /** Sends one take-profit or stop-loss command. They have their own counter. */
+  const advanced = async (wallet: string, c: EncodedCommand, label: string): Promise<{ parentOrderId: string; nonce: string }> => {
+    const { signer, chainId: domainChainId } = signerFor(wallet);
+    const slot = `${wallet.toLowerCase()}:exits`;
+    const [read, serverNow] = await Promise.all([omsNonce(wallet), atlas.call("atlas.getTime", {})]);
+    const known = used.current[slot] ?? BigInt(0);
+    const value = (BigInt(read) > known ? BigInt(read) : known) + BigInt(1);
+    const until = serverNow + 5 * 60_000;
+    setStep(`${label} in your wallet`);
+    const signed = await signAtlas(
+      signer,
+      buildAdvanced({
+        atlasChainId: atlas.network.chainId,
+        domainChainId,
+        signer: wallet,
+        nonce: { value, expiresAt: Math.floor(until / 1000) },
+        command: c,
+      }),
+    );
+    setStep("Sending to ATLAS…");
+    const r = await sendCommand(atlas, wallet.toLowerCase(), signed, {
+      until: until - (serverNow - Date.now()),
+      onChecking: () => setStep("Checking with ATLAS what happened…"),
+    });
+    if (r.status === "refused") {
+      if (r.error.code === 290) delete used.current[slot];
+      throw new Error(refusal(r.error));
+    }
+    const said = r.status === "applied" && r.result && "parentOrderId" in r.result ? r.result : null;
+    if (!said) throw new Error("ATLAS didn't confirm this, so it may or may not be set. Press Check to find out.");
+    used.current[slot] = value;
+    /* Only a note with nothing missing before this may count this one as seen. */
+    const before = savedNote(wallet) ?? { nonce: "0", set: {} };
+    if (BigInt(before.nonce) === value - BigInt(1)) saveNote(wallet, { ...before, nonce: String(value) });
+    if (said.result !== "accepted") throw new Error(rejection(said.result.rejected));
+    return { parentOrderId: said.parentOrderId ?? "", nonce: String(value) };
+  };
+
+  /** Writes down what is now set on a position, if our note is complete up to here. */
+  const remember = (wallet: string, nonce: string, p: OpenPosition, key: string, parentOrderId: string, exits: Exits) => {
+    const n = savedNote(wallet);
+    if (!n || n.nonce !== nonce) return;
+    const set = { ...n.set };
+    if (exits.tp === undefined && exits.sl === undefined) delete set[p.marketId];
+    else set[p.marketId] = { ...exits, parentOrderId, side: p.side, size: p.size, entry: p.entry, key };
+    saveNote(wallet, { nonce, set });
+  };
+
+  /** A position that ended took its take profit and stop loss with it. */
+  const forget = (wallet: string, marketId: number) => {
+    const n = savedNote(wallet);
+    if (!n?.set[marketId]) return;
+    const set = { ...n.set };
+    delete set[marketId];
+    saveNote(wallet, { ...n, set });
+  };
+
+  const checkExits = (p: OpenPosition, exits: Exits, mark: number) => {
+    const plan = planExits({ side: p.side, size: p.size, entry: p.entry ?? mark, liquidation: p.liquidation, mark, exits });
+    if ("problem" in plan) throw new Error(plan.problem);
+  };
+
+  const createExits = async (wallet: string, p: OpenPosition, key: string, exits: Exits) => {
+    const made = await advanced(
+      wallet,
+      createTpSl({
+        account: wallet,
+        market: marketFromId(p.marketId),
+        clientOrderId: newClientOrderId(),
+        mode: p.mode,
+        exits,
+        builderFee: viaKaleido(KALEIDO_PERP_FEE_BPS),
+      }),
+      `Approve your ${exits.tp && exits.sl ? "take profit and stop loss" : exits.tp ? "take profit" : "stop loss"}`,
+    );
+    remember(wallet, made.nonce, p, key, made.parentOrderId, exits);
+  };
+
   /** Pays from the wallet and waits until ATLAS shows the money. */
   const topUp = async (wallet: string, before: Account, t: TopUp) => {
     const label = `${t.payText} ${t.asset.symbol} from ${t.asset.chain}`;
@@ -345,14 +502,15 @@ export function useAtlasTrading() {
   };
 
   /** One action at a time, always ending in a sentence about what happened. */
-  const run = async (work: (wallet: string) => Promise<string>): Promise<Outcome> => {
+  const run = async (work: (wallet: string) => Promise<string | { text: string; warn: true }>): Promise<Outcome> => {
     if (busy.current) return { ok: false, text: "Finish the current step first." };
     const wallet = live.current.address;
     if (!wallet) return { ok: false, text: "Connect your wallet first." };
     busy.current = true;
     setStep("Checking…");
     try {
-      return { ok: true, text: await work(wallet) };
+      const said = await work(wallet);
+      return typeof said === "string" ? { ok: true, text: said } : { ok: true, ...said };
     } catch (e) {
       return { ok: false, text: explain(e) };
     } finally {
@@ -368,6 +526,8 @@ export function useAtlasTrading() {
     fund: FundingAsset | null;
     quoted: { topUp: TopUp; at: number } | null;
     terms: TermsToAccept | null;
+    /** Set right after a market order fills. */
+    exits?: Exits;
   }) =>
     run(async (wallet) => {
       const { market, shown } = o;
@@ -383,7 +543,18 @@ export function useAtlasTrading() {
         throw new Error("You already have an order waiting in this market.");
       if (a.pools.includes(shown.marketId) || a.positions.some((p) => p.marketId === shown.marketId))
         throw new Error("You already have a position or margin in this market.");
-      let p = plan(a, await freshQuote(shown.marketId));
+      const exits = o.exits?.tp !== undefined || o.exits?.sl !== undefined ? o.exits : undefined;
+      if (exits && shown.type !== "market") throw new Error("Set a take profit or stop loss once a limit order has filled.");
+      const fits = (x: OpenPlan, quote: Quote) =>
+        exits &&
+        checkExits(
+          { marketId: x.marketId, side: x.side, size: x.size, entry: x.entry, pnl: null, liquidation: x.liquidation, mode: "isolated", margin: null },
+          exits,
+          quote.mark,
+        );
+      const first = await freshQuote(shown.marketId);
+      let p = plan(a, first);
+      fits(p, first);
 
       /* A new user's wallet signs before any money moves. Only a plain wallet can,
          so nobody can pay into an ATLAS account they would be unable to open. */
@@ -406,9 +577,14 @@ export function useAtlasTrading() {
       }
       try {
         await enable?.();
-        if (moved || enable) {
+        /* Before the position opens, so it isn't left without its stop loss while the user signs this. */
+        let closer: { key: string; asked: boolean } | null = null;
+        if (exits) closer = await allowClosing(wallet, enable ? await loadAccount(wallet) : a);
+        if (moved || enable || closer?.asked) {
           a = await loadAccount(wallet);
-          const now = plan(a, await freshQuote(shown.marketId));
+          const quote = await freshQuote(shown.marketId);
+          const now = plan(a, quote);
+          fits(now, quote);
           const worse = shown.side === "long" ? now.entry / p.entry - 1 : 1 - now.entry / p.entry;
           if (worse > 0.005) throw new Error("The price moved while your account was being set up, so no position was opened.");
           if (now.shortfall > 0.03) throw new Error("The price moved, so this now needs a little more USDT. No position was opened.");
@@ -423,9 +599,23 @@ export function useAtlasTrading() {
               : `${dir} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}. The rest is waiting at ${p.limit}.`;
           if (Number(done.filledSize) === 0)
             throw new Error("There weren't enough offers within 1% of the price, so nothing was opened. Try a smaller size.");
-          return `${dir} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}.`;
+          forget(wallet, p.marketId);
+          const opened = `${dir} ${done.filledSize} ${market.baseAsset} opened at ${done.avgFillPrice}.`;
+          if (!exits || !closer) return opened;
+          try {
+            const here = (x: Account) => x.positions.find((q) => q.marketId === p.marketId);
+            const held = here(await settled(wallet, (x) => !here(x)));
+            if (!held) throw new Error("ATLAS isn't showing the position yet.");
+            checkExits(held, exits, (await freshQuote(p.marketId)).mark);
+            await createExits(wallet, held, closer.key, exits);
+            return `${opened} ${exitText(exits)}`;
+          } catch (e) {
+            return { text: `${opened} Your ${exits.sl ? "stop loss" : "take profit"} is NOT set: ${explain(e)} Set it on the position now.`, warn: true };
+          }
         }
-        return "ATLAS accepted the order. It will show here in a moment.";
+        return exits
+          ? { text: "ATLAS accepted the order, but your take profit and stop loss aren't set yet. Set them on the position when it shows here.", warn: true }
+          : "ATLAS accepted the order. It will show here in a moment.";
       } catch (e) {
         if (!moved) throw e;
         throw new Error(explain(e) + moved);
@@ -505,6 +695,7 @@ export function useAtlasTrading() {
           return `Closed ${done.filledSize} of ${now.size} ${base}. Close again for the rest.`;
       }
       const closed = `${base} position closed.`;
+      forget(wallet, now.marketId);
       if (now.mode !== "isolated") return closed;
       try {
         const back = await moveBack(wallet, now.marketId, true);
@@ -513,6 +704,68 @@ export function useAtlasTrading() {
         return `${closed} Its USDT hasn't moved back yet: ${explain(e)}`;
       }
     });
+
+  /** Sets, changes or removes a position's take profit and stop loss. */
+  const setExits = (position: OpenPosition, before: Extract<ExitState, { state: "set" }> | null, after: Exits, base: string) =>
+    run(async (wallet) => {
+      const a = await loadAccount(wallet);
+      const now = a.positions.find((p) => p.marketId === position.marketId);
+      if (!now || now.side !== position.side) throw new Error("This position has already changed. Check it again.");
+      const { set, drop } = changes(before ?? {}, after);
+      const adding = set.tp !== undefined || set.sl !== undefined;
+      if (adding) checkExits(now, set, (await freshQuote(now.marketId)).mark);
+      if (!before) {
+        if (!adding) throw new Error("Enter a price first.");
+        await createExits(wallet, now, (await allowClosing(wallet, a)).key, set);
+        return `${base}: ${exitText(after)}`;
+      }
+      const id = before.parentOrderId;
+      /* The new price first, so the position is never without the side being changed. */
+      let held: Exits = { ...(before.tp ? { tp: before.tp } : {}), ...(before.sl ? { sl: before.sl } : {}) };
+      if (adding) {
+        const r = await advanced(wallet, updateTpSl({ account: wallet, parentOrderId: id, clientOrderId: newClientOrderId(), exits: set }), "Approve the new prices");
+        held = { ...held, ...set };
+        remember(wallet, r.nonce, now, before.key, id, held);
+      }
+      if (drop) {
+        const r = await advanced(wallet, cancelTpSl({ account: wallet, parentOrderId: id, clientOrderId: newClientOrderId(), which: drop }), "Approve removing it");
+        remember(wallet, r.nonce, now, before.key, id, after);
+      }
+      return after.tp || after.sl ? `${base}: ${exitText(after)}` : `${base} has no take profit or stop loss now.`;
+    });
+
+  /** Reads what is set from ATLAS itself, which only answers to the account's own signature. */
+  const readExits = () =>
+    run(async (wallet) => {
+      const { signer, chainId: domainChainId } = signerFor(wallet);
+      const [nonce, serverNow, a, helper] = await Promise.all([
+        omsNonce(wallet),
+        atlas.call("atlas.getTime", {}),
+        loadAccount(wallet),
+        atlas.call("atlas.getOmsDelegateKey", { accountAddress: wallet.toLowerCase() }),
+      ]);
+      const permit = buildReadPermit({ account: wallet, domainChainId, expiresAtMs: serverNow + 4 * 60_000 });
+      setStep("Approve reading your orders in your wallet");
+      const { domain, types, value } = permit.typed;
+      const header = permit.seal(await signer.signTypedData({ ...domain, salt: ethers.getBytes(domain.salt) }, types, value));
+      setStep("Checking with ATLAS…");
+      const items: AdvancedOrder[] = [];
+      for (let cursor: string | undefined; ; ) {
+        const page = await atlas.call(
+          "atlas.getAdvancedOrders",
+          { accountAddress: wallet.toLowerCase(), strategies: ["tpSl"], state: "open", limit: 500, ...(cursor ? { cursor } : {}) },
+          header,
+        );
+        items.push(...page.items);
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      const n = noteFrom(nonce, items, a.positions, ethers.computeAddress(helper.omsDelegateKey).toLowerCase());
+      saveNote(wallet, n);
+      return Object.keys(n.set).length ? "Loaded from ATLAS." : "No take profit or stop loss is set.";
+    });
+
+  const exitsOf = (p: OpenPosition, a: Account): ExitState => exitsFor(note, exitNonce, p, a.helpers.map((h) => h.address));
 
   const collect = (marketId: number) =>
     run(async (wallet) => {
@@ -564,6 +817,9 @@ export function useAtlasTrading() {
     open: noted("Perps order placed", open),
     cancel: noted("Perps order cancelled", cancel),
     close: noted("Perps position closed", close),
+    exitsOf,
+    readExits,
+    setExits: noted("Take profit and stop loss", setExits),
     collect: noted("Perps margin returned", collect),
     withdraw: noted("ATLAS withdrawal", withdraw),
   };

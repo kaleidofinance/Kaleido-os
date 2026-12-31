@@ -1,4 +1,4 @@
-import { ATLAS_METHOD_PATHS, type AtlasMethods } from "./api.generated";
+import { ATLAS_METHOD_PATHS, type AtlasMethods as Published } from "./api.generated";
 import { ATLAS_MAINNET, type AtlasNetwork } from "./config";
 
 /**
@@ -27,7 +27,23 @@ export interface AtlasClientOptions {
   fetch?: Fetch;
 }
 
+/** `getOmsNonce` is in ATLAS's docs but missing from the spec our types come from. */
+export type AtlasMethods = Published & {
+  "atlas.getOmsNonce": {
+    params: { signerAddress: string };
+    result: { projectedVersion: string; signerAddress: string; gaplessNonce: string };
+  };
+};
 export type AtlasMethod = keyof AtlasMethods;
+/** The spec also gives these the wrong address. The docs and the live API agree on this one. */
+const OMS = "/oms/v1/queries";
+const PATHS: Record<AtlasMethod, string> = {
+  ...ATLAS_METHOD_PATHS,
+  "atlas.getOmsNonce": OMS,
+  "atlas.getOmsDelegateKey": OMS,
+  "atlas.getAdvancedOrders": OMS,
+  "atlas.getAdvancedOrder": OMS,
+};
 
 export type WriteOutcome<T> =
   | { status: "applied"; result: T }
@@ -69,13 +85,15 @@ export function atlasClient(options: AtlasClientOptions = {}) {
   async function call<M extends AtlasMethod>(
     method: M,
     params: AtlasMethods[M]["params"],
+    /** Only for the few reads that need a signature. */
+    authorization?: string,
   ): Promise<AtlasMethods[M]["result"]> {
     let res: Response;
     let body: unknown;
     try {
-      res = await send(network.api + ATLAS_METHOD_PATHS[method], {
+      res = await send(network.api + PATHS[method], {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         signal: AbortSignal.timeout(timeoutMs),
       });

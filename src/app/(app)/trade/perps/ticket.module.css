@@ -192,6 +192,17 @@
   gap: 4px;
 }
 
+.exits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
 .lines {
   margin: 0;
   display: flex;

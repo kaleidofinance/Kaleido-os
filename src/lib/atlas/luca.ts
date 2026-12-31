@@ -1,6 +1,7 @@
 import type { AgentCard, StatsCard } from "@/lib/v2/cards/types";
 import type { SymbolInfo } from "./api.generated";
 import { atlas, freshQuote, loadAccount } from "./account";
+import { planExits, type Exits } from "./tpsl";
 import { marketNote, price, toMarkets, wellKnownMarket, type PerpMarket } from "./marketData";
 import { closingFee, maxLeverage, planOpen, pnlPercent, refusal, type Account, type Quote } from "./trade";
 
@@ -11,7 +12,8 @@ import { closingFee, maxLeverage, planOpen, pnlPercent, refusal, type Account, t
  */
 
 export interface PerpRequest {
-  action: "open" | "close" | "cancel";
+  /** `protect` sets a take profit or stop loss on a position that is open. */
+  action: "open" | "close" | "cancel" | "protect";
   /** As the user said it: "BTC", "gold". Left out, it means the only one they have. */
   market?: string;
   side?: "long" | "short";
@@ -21,6 +23,8 @@ export interface PerpRequest {
   positionUsd?: string;
   leverage?: number;
   limitPrice?: string;
+  takeProfit?: string;
+  stopLoss?: string;
 }
 /** What the form is opened with. */
 export interface PerpProposal {
@@ -31,6 +35,8 @@ export interface PerpProposal {
   margin?: string;
   leverage?: number;
   limitPrice?: string;
+  takeProfit?: string;
+  stopLoss?: string;
 }
 export type PerpAnswer = { text: string; proposal?: PerpProposal; cards?: AgentCard[] };
 
@@ -46,7 +52,7 @@ const clean = (s: string) =>
 export function isPerpTalk(text: string): boolean {
   const t = clean(text);
   if (
-    /\b(perps?|perpetuals?|leveraged?|atlas|funding rates?|liquidation price|shorting|longing)\b/.test(t) ||
+    /\b(perps?|perpetuals?|leveraged?|atlas|funding rates?|liquidation price|shorting|longing|stop[- ]?loss(?:es)?|take[- ]?profits?)\b/.test(t) ||
     /\b(go|going|open|close|exit|be|am|my) (a |an |my |the |it )?(long|short)\b/.test(t)
   )
     return true;
@@ -88,6 +94,18 @@ export function parsePerp(text: string): PerpRequest | null {
     return { action: cancel ? "cancel" : "close", ...(market ? { market } : {}), ...(side ? { side } : {}) };
   }
 
+  const both = ["profit", "loss"].map((w) =>
+    take(new RegExp(` (?:and |with |plus )?(?:set |put )?(?:a |my |the )?${w === "profit" ? "(?:take[- ]?profit|tp)" : "(?:stop[- ]?loss|sl)"} (?:at |to |of |@ ?)?\\$?${NUM}(?: usdt| usd)? `))?.[1],
+  );
+  const exits = { ...(both[0] ? { takeProfit: both[0] } : {}), ...(both[1] ? { stopLoss: both[1] } : {}) };
+  if ((both[0] || both[1]) && !/ (long|short) .*\d/.test(t)) {
+    /* What is left has to be the position it is for, and nothing else. */
+    const on = t.match(/^ (?:(?:and |set |put |add )*)(?:on|for|to) (?:my |the )?(.+?) $/)?.[1] ?? "";
+    const about = t.match(/\b(long|short)\b/)?.[1] as "long" | "short" | undefined;
+    const market = wellKnownMarket(on.replace(/\b(long|short|position|perps?|atlas)\b/g, " ").replace(/\s+/g, " ").trim());
+    return market ? { action: "protect", market, ...(about ? { side: about } : {}), ...exits } : null;
+  }
+
   const lead = take(/^ (?:i want to |i'd like to |let's |lets )?(?:go |open |open a |open an |take a |place a |buy a |market |limit )*(long|short) /);
   if (!lead) return null;
   const side = lead[1] as "long" | "short";
@@ -103,6 +121,7 @@ export function parsePerp(text: string): PerpRequest | null {
     margin: put[1] ?? put[2],
     ...(lev ? { leverage: Number(lev[1]) } : {}),
     ...(at ? { limitPrice: at[1] } : {}),
+    ...exits,
   };
 }
 
@@ -112,7 +131,7 @@ const text = (v: unknown, max = 24) =>
 /** The model's version of the same thing. Anything malformed is dropped, not guessed. */
 export function perpRequest(raw: Record<string, unknown>): PerpRequest | null {
   const { action, side } = raw;
-  if (action !== "open" && action !== "close" && action !== "cancel") return null;
+  if (action !== "open" && action !== "close" && action !== "cancel" && action !== "protect") return null;
   const leverage = raw.leverage === undefined ? undefined : Number(String(raw.leverage).replace(/x$/i, ""));
   return {
     action,
@@ -122,6 +141,8 @@ export function perpRequest(raw: Record<string, unknown>): PerpRequest | null {
     ...(text(raw.positionUsd) ? { positionUsd: text(raw.positionUsd) } : {}),
     ...(leverage !== undefined ? { leverage } : {}),
     ...(text(raw.limitPrice) ? { limitPrice: text(raw.limitPrice) } : {}),
+    ...(text(raw.takeProfit) ? { takeProfit: text(raw.takeProfit) } : {}),
+    ...(text(raw.stopLoss) ? { stopLoss: text(raw.stopLoss) } : {}),
   };
 }
 
@@ -156,16 +177,16 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
   if (r.market && !wanted) return { text: `ATLAS has no ${r.market} perp. Nothing was prepared.` };
 
   if (r.action !== "open") {
-    const closing = r.action === "close";
+    const closing = r.action !== "cancel";
     const rows = (closing ? a.positions : a.orders).filter(
       (p) => (!wanted || p.marketId === wanted.id) && (!r.side || p.side === r.side),
     );
     const what = closing ? "open position" : "waiting order";
     const about = `${r.side ? `${r.side} ` : ""}${wanted ? `${wanted.base} ` : ""}perp ${closing ? "position" : "order"}`;
-    if (rows.length === 0) return { text: `You don't have a ${about} to ${r.action}.` };
+    if (rows.length === 0) return { text: `You don't have a ${about} to ${r.action === "protect" ? "set that on" : r.action}.` };
     const ids = [...new Set(rows.map((p) => p.marketId))];
     if (ids.length > 1)
-      return { text: `You have ${rows.length} ${what}s: ${ids.map(nameOf).join(", ")}. Which one should I ${r.action}?` };
+      return { text: `You have ${rows.length} ${what}s: ${ids.map(nameOf).join(", ")}. Which one ${r.action === "protect" ? "is this for" : `should I ${r.action}`}?` };
     const m = markets.find((x) => x.id === ids[0]);
     if (!m) return { text: "ATLAS isn't listing that market right now. Try again soon." };
     const proposal: PerpProposal = { action: r.action, marketId: m.id, base: m.base };
@@ -181,6 +202,22 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
     }
     const p = a.positions.find((x) => x.marketId === m.id)!;
     const mark = (await f.quote(m.id)).mark || p.entry || 0;
+    if (r.action === "protect") {
+      const exits = exitsOf(r);
+      const plan = planExits({ side: p.side, size: p.size, entry: p.entry ?? mark, liquidation: p.liquidation, mark, exits });
+      if ("problem" in plan) return { text: `${m.base} is at ${price(mark, m.decimals)}. ${plan.problem}` };
+      return {
+        proposal: { ...proposal, ...only(r) },
+        text: exits.tp || exits.sl ? `Review it below to set it on your ${m.base} ${p.side}. ${HOW}` : `Set, change or remove them on your ${m.base} ${p.side} below. ${HOW}`,
+        cards: [
+          stats(`${m.base} ${p.side}`, [
+            ["Entry price", price(p.entry, m.decimals)],
+            ["Price now", price(mark, m.decimals)],
+            ...exitRows(exits, plan, m.decimals),
+          ]),
+        ],
+      };
+    }
     const waiting = a.orders.some((o) => o.marketId === m.id);
     return {
       proposal,
@@ -232,6 +269,13 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
       text: `That position is ${usd(plan.notional)}, above the ${usd(f.cap)} limit you set for me. Use a smaller amount, or raise the limit in my settings.`,
     };
 
+  const exits = exitsOf(r);
+  const wantsExits = !!exits.tp || !!exits.sl;
+  if (wantsExits && plan.type === "limit")
+    return { text: "A take profit or stop loss can only be set once a limit order has filled. Trade at the market price to set it now, or place the order without it." };
+  const outs = planExits({ side: r.side, size: plan.size, entry: plan.entry, liquidation: plan.liquidation, mark: (await f.quote(wanted.id)).mark, exits });
+  if ("problem" in outs) return { text: `${wanted.base} is at about ${price(plan.entry, wanted.decimals)}. ${outs.problem}` };
+
   const long = r.side === "long";
   const said = [
     plan.type === "limit"
@@ -244,6 +288,7 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
       : `You can lose the ${usd(Number(margin))} you put in.`,
     r.leverage === undefined ? `You didn't pick a leverage, so I used ${leverage}x.` : "",
     plan.shortfall > 0 ? `About ${usd(plan.shortfall)} of it comes from your wallet first.` : "",
+    wantsExits ? HOW : "",
     marketNote(wanted) ?? "",
   ];
   return {
@@ -255,6 +300,7 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
       margin,
       leverage,
       ...(r.limitPrice !== undefined ? { limitPrice: r.limitPrice } : {}),
+      ...only(r),
     },
     text: said.filter(Boolean).join(" "),
     cards: [
@@ -263,11 +309,21 @@ export async function decidePerp(r: PerpRequest, f: PerpFacts): Promise<PerpAnsw
         ["Position size", usd(plan.notional)],
         [plan.type === "limit" ? "Waits for" : "Entry price, about", price(plan.entry, wanted.decimals)],
         ["Liquidation, about", price(plan.liquidation, wanted.decimals), "warn"],
+        ...exitRows(exits, outs, wanted.decimals),
         ["Opening fee, up to", usd(Math.max(0.01, plan.fee))],
       ]),
     ],
   };
 }
+
+const HOW = "ATLAS closes the whole position at the market price when it gets there, even with your browser closed. The price you get can be worse in a fast market.";
+const exitsOf = (r: PerpRequest): Exits => ({ ...(r.takeProfit ? { tp: r.takeProfit } : {}), ...(r.stopLoss ? { sl: r.stopLoss } : {}) });
+const only = (r: PerpRequest) => ({ ...(r.takeProfit ? { takeProfit: r.takeProfit } : {}), ...(r.stopLoss ? { stopLoss: r.stopLoss } : {}) });
+type Row = [string, string, StatsCard["rows"][number]["tone"]?];
+const exitRows = (e: Exits, gains: { tp?: number; sl?: number }, decimals: number): Row[] =>
+  (["tp", "sl"] as const).flatMap((k): Row[] =>
+    e[k] ? [[k === "tp" ? "Take profit" : "Stop loss", `${price(Number(e[k]), decimals)} (about ${signed(gains[k] ?? null)})`, (gains[k] ?? 0) < 0 ? "bad" : "good"]] : [],
+  );
 
 function stats(title: string, rows: [string, string, StatsCard["rows"][number]["tone"]?][]): StatsCard {
   return { kind: "stats", title, rows: rows.map(([label, value, tone]) => ({ label, value, ...(tone ? { tone } : {}) })) };
