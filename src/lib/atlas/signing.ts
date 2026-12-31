@@ -10,10 +10,13 @@ import { STATEMENT_TYPE, type EncodedCommand, type Statement, type Types } from 
  * whatever chain the wallet is on, so nobody has to switch networks to sign; it
  * travels in the envelope so the server can rebuild the domain.
  */
-export type SaltKind = "transaction" | "message";
+/** `oms` is ATLAS's service that holds take-profit and stop-loss orders. */
+export type SaltKind = "transaction" | "message" | "oms" | "omsMessage";
 const SALT: Record<SaltKind, string> = {
   transaction: ethers.id("atlas"),
   message: ethers.id("atlas/message"),
+  oms: ethers.id("atlas/oms"),
+  omsMessage: ethers.id("atlas/oms/message"),
 };
 
 export const atlasDomain = (kind: SaltKind, domainChainId: bigint | number) => ({
@@ -177,6 +180,70 @@ export function buildTransaction(t: TransactionInput): Unsigned {
     c.selector.slice(2) +
     c.body;
   return sealed(typed, head, t.domainChainId, t.signer);
+}
+
+/** A take-profit or stop-loss command: the same envelope, signed as a plainer struct under its own domain. */
+export function buildAdvanced(t: Omit<TransactionInput, "nonce" | "authority"> & { nonce: GaplessNonce }): Unsigned {
+  const { command: c } = t;
+  const typed: TypedPayload = {
+    domain: atlasDomain("oms", t.domainChainId),
+    types: {
+      Transaction: [
+        { type: "uint32", name: "chainId" },
+        { type: "address", name: "authority" },
+        { type: "address", name: "signer" },
+        { type: "Nonce_Gapless", name: "nonce" },
+        { type: c.name, name: "action" },
+      ],
+      Nonce_Gapless: [
+        { type: "bool", name: "Gapless" },
+        { type: "uint64", name: "gapless_nonce" },
+        { type: "uint64", name: "expires_at" },
+      ],
+      ...c.types,
+    },
+    value: {
+      chainId: t.atlasChainId,
+      authority: c.account,
+      signer: t.signer,
+      nonce: { Gapless: true, gapless_nonce: BigInt(t.nonce.value), expires_at: BigInt(t.nonce.expiresAt) },
+      action: c.value,
+    },
+  };
+  const head =
+    "00" +
+    uint(TYPED, 1) +
+    uint(t.atlasChainId, 4) +
+    address(c.account) +
+    address(t.signer) +
+    "00" +
+    uint(t.nonce.value, 8) +
+    uint(t.nonce.expiresAt, 8) +
+    c.selector.slice(2) +
+    c.body;
+  return sealed(typed, head, t.domainChainId, t.signer);
+}
+
+/** Lets us read the account's own take-profit and stop-loss orders for up to five minutes. */
+export function buildReadPermit(t: { account: string; domainChainId: bigint | number; expiresAtMs: number }) {
+  const typed: TypedPayload = {
+    domain: atlasDomain("omsMessage", t.domainChainId),
+    types: {
+      ReadAuthorization: [
+        { type: "address", name: "accountAddress" },
+        { type: "uint64", name: "expiresAtMs" },
+      ],
+    },
+    value: { accountAddress: t.account, expiresAtMs: BigInt(t.expiresAtMs) },
+  };
+  const digest = digestOf(typed);
+  return {
+    typed,
+    digest,
+    /** The whole Authorization header. */
+    seal: (signature: string) =>
+      `OMS-Read ${t.expiresAtMs}:${t.domainChainId}:${atlasSignature(signature, digest, t.account)}`,
+  };
 }
 
 function sealed(

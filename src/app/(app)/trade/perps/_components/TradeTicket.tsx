@@ -22,6 +22,8 @@ import {
   type Quote,
   type WaitingOrder,
 } from "@/lib/atlas/trade";
+import { planExits, type Exits } from "@/lib/atlas/tpsl";
+import ExitFields, { priceInput } from "./ExitFields";
 import OrderRows from "./OrderRows";
 import WithdrawForm from "./WithdrawForm";
 import s from "../ticket.module.css";
@@ -35,9 +37,6 @@ const rate = (n: number) => `${Number((n * 100).toFixed(4))}%`;
 /** Digits and one dot, at most two decimals; anything else keeps the old text. */
 export const amountInput = (next: string, old: string) =>
   /^\d{0,8}(\.\d{0,2})?$/.test(next) ? next : old;
-
-/** A price may be a tiny fraction of a cent, so it takes up to ten decimals. */
-const priceInput = (next: string, old: string) => (/^\d{0,9}(\.\d{0,10})?$/.test(next) ? next : old);
 
 export default function TradeTicket({
   market,
@@ -67,6 +66,12 @@ export default function TradeTicket({
   const [wanted, setLeverage] = useState(preset?.leverage ?? 2);
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState<Outcome | null>(null);
+  /* What was typed for take profit and stop loss. Left out means as it is now. */
+  const [draft, setDraft] = useState<Exits>({
+    ...(preset?.takeProfit ? { tp: preset.takeProfit } : {}),
+    ...(preset?.stopLoss ? { sl: preset.stopLoss } : {}),
+  });
+  const [editing, setEditing] = useState(preset?.action === "protect" || !!preset?.takeProfit || !!preset?.stopLoss);
 
   const info = markets?.info[market.id];
   const top = info ? maxLeverage(info) : 10;
@@ -88,6 +93,42 @@ export default function TradeTicket({
     [info, quote, account, side, margin, leverage, type, limitPrice],
   );
   const ready = plan && !("problem" in plan) ? plan : null;
+
+  /* ---- take profit and stop loss ---- */
+  const now = position && account ? trading.exitsOf(position, account) : null;
+  const set = now?.state === "set" ? now : null;
+  const exitText = { tp: draft.tp ?? set?.tp ?? "", sl: draft.sl ?? set?.sl ?? "" };
+  const typed = (v: string) => v.replace(/\.$/, "") || undefined;
+  const exits: Exits = editing && (position || type === "market") ? { tp: typed(exitText.tp), sl: typed(exitText.sl) } : {};
+  const hasExits = !!exits.tp || !!exits.sl;
+  const held = position ?? ready;
+  /* One already set may be past the market by a moment. Only what changes is checked. */
+  const fresh: Exits = position && set ? { tp: exits.tp === set.tp ? undefined : exits.tp, sl: exits.sl === set.sl ? undefined : exits.sl } : exits;
+  const check = (e: Exits) =>
+    held && quote
+      ? planExits({ side: held.side, size: held.size, entry: held.entry ?? quote.mark, liquidation: held.liquidation, mark: quote.mark, exits: e })
+      : {};
+  const checked = check(fresh);
+  const exitProblem = "problem" in checked ? checked.problem : null;
+  const gain = (k: "tp" | "sl") => {
+    const at = Number(exits[k]);
+    return held && at > 0 ? (held.side === "long" ? 1 : -1) * (at - (held.entry ?? 0)) * Number(held.size) : undefined;
+  };
+  const changed = exits.tp !== set?.tp || exits.sl !== set?.sl;
+  const stopEditing = () => {
+    setEditing(false);
+    setDraft({});
+  };
+  const fields = (
+    <ExitFields
+      tp={exitText.tp}
+      sl={exitText.sl}
+      gains={{ tp: gain("tp"), sl: gain("sl") }}
+      firstTime={!!account && account.helpers.length === 0}
+      disabled={!!step}
+      onChange={(k, v) => setDraft((d) => ({ ...d, [k]: v }))}
+    />
+  );
 
   /* ---- what the wallet has to add ---- */
   const adding = ready && ready.shortfall > 0 ? Math.max(ready.shortfall, MIN_MOVE) : 0;
@@ -111,13 +152,16 @@ export default function TradeTicket({
     shownMarket.current = market.id;
     setType("market");
     setLimitPrice("");
+    setEditing(false);
+    setDraft({});
   }, [market.id]);
 
-  const act = async (work: Promise<Outcome>) => {
+  /** `quiet`: only a look, so Luca's panel stays open. */
+  const act = async (work: Promise<Outcome>, quiet = false) => {
     setNote(null);
     const out = await work;
     setNote(out);
-    if (out.ok) onDone?.(out.text);
+    if (out.ok && !quiet) onDone?.(out.text);
     return out.ok;
   };
 
@@ -141,7 +185,7 @@ export default function TradeTicket({
             }`
           : margin && (type === "market" || Number(limitPrice)) && plan && "problem" in plan
             ? plan.problem
-            : topUp.error;
+            : (hasExits && exitProblem) || topUp.error;
   const label = step
     ? step
     : !Number(margin)
@@ -158,6 +202,7 @@ export default function TradeTicket({
     !info ||
     !account ||
     account.state === "exit_only" ||
+    !!exitProblem ||
     (adding > 0 && (!enough || !!move || !topUp.quoted)) ||
     (enabling && !terms.data);
 
@@ -260,6 +305,31 @@ export default function TradeTicket({
                 />
               )}
             </dl>
+            {now?.state === "unknown" ? (
+              <div className={s.split}>
+                <span className={s.text}>A take profit or stop loss may be set.</span>
+                <button type="button" className={s.link} disabled={!!step} onClick={() => void act(trading.readExits(), true)}>
+                  Check
+                </button>
+              </div>
+            ) : editing ? (
+              <>
+                {fields}
+                <button type="button" className={`${s.link} ${s.all}`} disabled={!!step} onClick={stopEditing}>
+                  Never mind
+                </button>
+              </>
+            ) : (
+              <>
+                <dl className={s.lines}>
+                  <Line label="Take profit" value={set?.tp ? price(Number(set.tp), market.decimals) : "Not set"} />
+                  <Line label="Stop loss" value={set?.sl ? price(Number(set.sl), market.decimals) : "Not set"} />
+                </dl>
+                <button type="button" className={`${s.link} ${s.all}`} disabled={!!step} onClick={() => setEditing(true)}>
+                  {set ? "Change or remove" : "Set take profit or stop loss"}
+                </button>
+              </>
+            )}
             {waiting.length > 0 && (
               <>
                 <OrderRows orders={waiting} markets={[market]} disabled={!!step} onCancel={cancel} />
@@ -402,9 +472,23 @@ export default function TradeTicket({
               <p className={s.text}>
                 {ready.now
                   ? "The market is already at this price, so it can fill right away."
-                  : "It waits until the price gets there or you cancel. It may fill in parts, or never."}
+                  : "It waits until the price gets there or you cancel. It may fill in parts, or never."}{" "}
+                Once it fills, you can set a take profit and stop loss.
               </p>
             )}
+            {type === "market" &&
+              (editing ? (
+                <>
+                  {fields}
+                  <button type="button" className={`${s.link} ${s.all}`} disabled={!!step} onClick={stopEditing}>
+                    Remove these
+                  </button>
+                </>
+              ) : (
+                <button type="button" className={`${s.link} ${s.all}`} disabled={!!step} onClick={() => setEditing(true)}>
+                  Add take profit or stop loss
+                </button>
+              ))}
             {about && <p className={s.text}>{about}</p>}
           </>
         )}
@@ -461,13 +545,26 @@ export default function TradeTicket({
           </>
         )}
         {note ? (
-          <p className={note.ok ? s.good : s.bad} role="status">
+          <p className={note.ok && !note.warn ? s.good : s.bad} role="status">
             {note.text}
           </p>
+        ) : position ? (
+          exitProblem && !step && <p className={s.bad}>{exitProblem}</p>
         ) : (
           problem && !step && idle && <p className={s.bad}>{problem}</p>
         )}
-        {position ? (
+        {position && now && now.state !== "unknown" && editing ? (
+          <button
+            type="button"
+            className={s.cta}
+            disabled={!!step || !live || !quote || !changed || !!exitProblem}
+            onClick={async () => {
+              if (await act(trading.setExits(position, set, exits, market.base))) stopEditing();
+            }}
+          >
+            {step ?? (!changed ? "Enter a price" : hasExits ? "Save take profit and stop loss" : "Remove take profit and stop loss")}
+          </button>
+        ) : position ? (
           <button
             type="button"
             className={s.cta}
@@ -500,9 +597,13 @@ export default function TradeTicket({
                   fund: adding ? (fund?.asset ?? null) : null,
                   quoted: topUp.quoted,
                   terms: terms.data ?? null,
+                  exits,
                 }),
               );
-              if (ok) setMargin("");
+              if (ok) {
+                setMargin("");
+                stopEditing();
+              }
             }}
           >
             {label}

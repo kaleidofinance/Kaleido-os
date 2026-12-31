@@ -19,18 +19,20 @@ export const PERP_TOOLS: ToolSpec[] = [
     name: TRADE_PERP,
     kind: "execute",
     description:
-      "Prepare one perp trade on ATLAS for the user to review and sign: open a long or short, close a whole position, or cancel a waiting order. Call it as soon as the user has clearly asked for a trade and given what it needs; the server prices it, checks it and writes the figures. To open, you need the market, the side and an amount. If one of those is missing, ask for it. Never choose a side or an amount for the user.",
+      "Prepare one perp trade on ATLAS for the user to review and sign: open a long or short, close a whole position, cancel a waiting order, or set, change or remove the take profit and stop loss on an open position. Call it as soon as the user has clearly asked for a trade and given what it needs; the server prices it, checks it and writes the figures. To open, you need the market, the side and an amount. If one of those is missing, ask for it. Never choose a side or an amount for the user.",
     parameters: {
       type: "object",
       additionalProperties: false,
       properties: {
-        action: { type: "string", enum: ["open", "close", "cancel"] },
+        action: { type: "string", enum: ["open", "close", "cancel", "protect"], description: "protect is for take profit and stop loss on a position that is already open. To remove one, use protect without a price; the user clears it in the form." },
         market,
         side: { type: "string", enum: ["long", "short"], description: "Needed to open." },
         margin: { type: "string", description: 'USDT the user puts in, e.g. "20" for "long BTC with $20". Give this or positionUsd, not both.' },
         positionUsd: { type: "string", description: 'The full position size in USDT, only when the user describes it that way, e.g. "a $100 BTC position" or "$100 worth".' },
         leverage: { type: "number", description: "Whole number. Leave out when the user didn't say one." },
         limitPrice: { type: "string", description: "Only when the user names a price to wait for. Leave out to trade now." },
+        takeProfit: { type: "string", description: "Price that closes the position in profit. Works with open (market price only) and protect. A price, never a percentage." },
+        stopLoss: { type: "string", description: "Price that closes the position to limit a loss. Works with open (market price only) and protect. A price, never a percentage." },
       },
       required: ["action"],
     },
@@ -53,7 +55,7 @@ export const PERP_TOOLS: ToolSpec[] = [
 
 export const PERP_PROMPT = [
   "This user can also trade perpetuals on ATLAS through you, with leverage, long or short. This replaces anything above that says leverage, perpetuals or short selling aren't offered. It works whichever network the wallet is on, and money for a trade is taken from the wallet as part of signing.",
-  "Perps can open at the market price or wait at a limit price. They close whole, at the market price. Kaleido doesn't offer these for perps yet, so say so, without blaming ATLAS: stop-loss, take-profit, closing part of a position, adding to an open position. Kaleido's own fee on perps is 0% now; ATLAS charges its own fee.",
+  "Perps can open at the market price or wait at a limit price. They close whole, at the market price. A take profit and a stop loss can be set when opening at the market price, or later on an open position. They are prices, work with the browser closed, and can fill at a worse price in a fast market. If the user gives a percentage or a dollar loss, ask which price they want. Never suggest a price yourself. You can't see which ones are already set; the Perps form shows them. Kaleido doesn't offer these for perps yet, so say so, without blaming ATLAS: closing part of a position, adding to an open position. Kaleido's own fee on perps is 0% now; ATLAS charges its own fee.",
   "A perp's liquidation price has nothing to do with the lending health factor. Never tell the user which way a price will go or which side to take.",
 ].join("\n");
 
@@ -114,6 +116,7 @@ export async function runPerpRead(
           liquidationPrice: p.liquidation,
           marginUsd: p.margin,
         })),
+        takeProfitAndStopLoss: "Not visible to you. The user can see and change them on the Perps tab.",
         waitingOrders: a.orders.map((o) => ({
           market: base(o.marketId),
           side: o.side,

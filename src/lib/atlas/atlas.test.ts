@@ -33,12 +33,15 @@ import {
 import {
   atlasDomain,
   atlasSignature,
+  buildAdvanced,
+  buildReadPermit,
   buildSignIn,
   buildTermsAcceptance,
   buildTransaction,
   signAtlas,
 } from "./signing";
-import { PUBLISHED_TYPE_STRINGS } from "./typeStrings.fixture";
+import { cancelTpSl, createTpSl, updateTpSl } from "./tpsl";
+import { PUBLISHED_ADVANCED, PUBLISHED_TYPE_STRINGS } from "./typeStrings.fixture";
 
 let pass = 0;
 let fail = 0;
@@ -434,11 +437,43 @@ async function outcomes() {
   check("a rate limit says how long to wait", limited instanceof AtlasError && limited.retryAfterMs === 50);
 }
 
+/** Take profit and stop loss: a plainer struct, its own domain, the same envelope. */
+async function advanced() {
+  console.log("\nTake profit and stop loss");
+  const all = [
+    createTpSl({ account: ME, market: PERP, clientOrderId: CID, mode: "isolated", exits: { tp: "73000", sl: "68000" }, builderFee: { appBuilderId: KALEIDO_BUILDER_ID, builderFeeBps: "2" } }),
+    updateTpSl({ account: ME, parentOrderId: "90211", clientOrderId: CID, exits: { sl: "69000.5" } }),
+    cancelTpSl({ account: ME, parentOrderId: "90211", clientOrderId: CID, which: "both" }),
+  ];
+  const build = (command: EncodedCommand) =>
+    buildAdvanced({ atlasChainId: ID, domainChainId: 5042, signer: ME, nonce: { value: 7, expiresAt: 1800000000 }, command });
+  all.forEach((c, i) =>
+    eq(`${c.name} signs the published string`, ethers.TypedDataEncoder.from(build(c).typed.types).encodeType("Transaction"), PUBLISHED_ADVANCED[i]),
+  );
+  eq("orders domain", atlasDomain("oms", 1).salt, "0x544f3ca127b04fe03bc2a496b90dc6fe33455b498edcf062397898bb2e1087f9");
+  eq("reads domain", atlasDomain("omsMessage", 1).salt, "0x9311f5904f2bc44d83812f65002538274c5401c02d43414cf8da75b9b1c91992");
+  const me = ME.slice(2).toLowerCase();
+  const cid = CID.slice(2);
+  const hex = (n: string, bytes: number) => BigInt(n).toString(16).padStart(bytes * 2, "0");
+  const plan = (price: string) => "01" + "00" + hex(price, 8) + "01" + "01" + "00";
+  eq("create bytes", all[0].body, me + "01" + "00000001" + cid + "01" + plan("730000000000000") + plan("680000000000000") + "00" + "01" + KALEIDO_BUILDER_ID.slice(2) + hex("200000000", 8));
+  eq("update bytes leave the other side out", all[1].body, me + "00" + hex("90211", 8) + cid + "00" + plan("690005000000000"));
+  eq("cancel bytes", all[2].body, me + "00" + hex("90211", 8) + "02" + cid);
+  const signed = await signAtlas(DOCS_KEY, build(all[2]));
+  eq("same envelope", signed.raw.slice(0, 142), "0x0011" + hex(String(ID), 4) + me + me + "00" + hex("7", 8) + hex("1800000000", 8) + "846a" + me.slice(0, 10));
+  const permit = buildReadPermit({ account: ME, domainChainId: 5042, expiresAtMs: 1800000000000 });
+  const header = permit.seal(await DOCS_KEY.signTypedData(permit.typed.domain, permit.typed.types, permit.typed.value));
+  check("read header", /^OMS-Read 1800000000000:5042:0x[0-9a-f]{128}0[01]$/.test(header), header);
+  throws("nothing to set", () => createTpSl({ account: ME, market: PERP, clientOrderId: CID, mode: "isolated", exits: {} }));
+  throws("a zero trigger", () => updateTpSl({ account: ME, parentOrderId: "1", clientOrderId: CID, exits: { tp: "0" } }));
+}
+
 async function main() {
   await goldens();
   typeStrings();
   layouts();
   numbers();
+  await advanced();
   await safety();
   await outcomes();
   console.log(`\n${pass} passed, ${fail} failed\n`);

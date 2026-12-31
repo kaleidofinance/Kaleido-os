@@ -172,7 +172,7 @@ export function sendPerpsNotification(title: string, body: string): void {
 
 /** Loud: ATLAS did this, not you. No amounts, since it can reach a lock screen. */
 export function sendPerpsEventNotification(
-  kind: "liquidated" | "filled",
+  kind: "liquidated" | "filled" | "take_profit" | "stop_loss",
   market: string,
 ): void {
   const link = { href: "/trade/perps", label: "Open" };
@@ -183,6 +183,14 @@ export function sendPerpsEventNotification(
           body: `ATLAS liquidated your ${market} position.`,
           level: "error",
           actionType: "liquidation",
+          link,
+        }
+      : kind !== "filled"
+      ? {
+          title: kind === "take_profit" ? "Take profit reached" : "Stop loss reached",
+          body: `ATLAS closed your ${market} position at the market price. Open Perps to move its USDT back.`,
+          level: kind === "take_profit" ? "success" : "warning",
+          actionType: "order_filled",
           link,
         }
       : {

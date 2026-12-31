@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Tells a wallet what happened on ATLAS without it: a liquidation, or a waiting
- * limit order that filled. Reads the account's own fills while a tab is visible,
+ * Tells a wallet what happened on ATLAS without it: a liquidation, a take profit or
+ * stop loss, or a waiting limit order that filled. Reads the account's own fills while a tab is visible,
  * and remembers the newest one seen per wallet, so what happened while the app
  * was closed is reported on the next visit. Only for wallets shown ATLAS.
  */

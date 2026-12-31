@@ -4,6 +4,7 @@ import { TRADE_PERP } from "../ai/perpTools";
 import type { SymbolInfo } from "./api.generated";
 import { decidePerp, findMarket, isPerpTalk, parsePerp, perpCap, perpFromChat, perpRequest, type PerpFacts } from "./luca";
 import { toMarkets } from "./marketData";
+import { changes, exitsFor, noteFrom, planExits } from "./tpsl";
 import { NO_ACCOUNT, pnlPercent, type Account } from "./trade";
 
 let pass = 0;
@@ -25,9 +26,13 @@ same("name with a number", parsePerp("long us500 with $20 2x"), open("US500", "l
 same("close", parsePerp("close my PUMP short"), { action: "close", market: "PUMP", side: "short" });
 same("close by market", parsePerp("close my ETH position"), { action: "close", market: "ETH" });
 same("close the only one", parsePerp("close my perp position"), { action: "close" });
+same("open with both", parsePerp("long BTC with $20 at 3x take profit 120,000 and stop loss 80000"), open("BTC", "long", "20", { leverage: 3, takeProfit: "120000", stopLoss: "80000" }));
+same("open and set a stop", parsePerp("long BTC with $20 and set a stop loss at 60000"), open("BTC", "long", "20", { stopLoss: "60000" }));
+same("stop on an open one", parsePerp("set a stop loss at $60,000 on my BTC long"), { action: "protect", market: "BTC", side: "long", stopLoss: "60000" });
+same("both on an open one", parsePerp("set tp 0.004 and sl 0.003 for my PUMP position"), { action: "protect", market: "PUMP", takeProfit: "0.004", stopLoss: "0.003" });
 same("cancel", parsePerp("cancel my ETH perp order"), { action: "cancel", market: "ETH" });
 for (const s of [
-  "long BTC", "long $20 BTC", "long BTC with $20 and set a stop loss at 60000", "should I long BTC with $20?",
+  "long BTC", "long $20 BTC", "set a stop loss at 5% on my BTC", "don't set a stop loss at 60000 on BTC", "remove my BTC stop loss", "set a stop loss at 60000", "should I long BTC with $20?",
   "close half my PUMP short", "close 50% of my PUMP short", "cancel my ETH order", "close my USDC/ETH position",
   "swap 20 usdc to eth", "long DOGE with $20", "long BTC and ETH with $20", "don't long BTC with $20",
   "long BTC with $20 at 3x 5x", "close my ETH position and my BTC position", "long BTC with 20",
@@ -95,6 +100,39 @@ async function main() {
   check("closing the only one is never capped", a.proposal?.marketId === 1 && a.proposal.action === "close" && /cancelled first/.test(a.text), a);
   a = await decidePerp({ action: "cancel", market: "BTC" }, facts({ orders: [order(1)] }));
   check("cancel", a.proposal?.action === "cancel" && a.text.includes("90,000"), a);
+
+  const long = { ...pos(1, "long"), entry: 95_000 };
+  a = await decidePerp({ action: "protect", market: "BTC", stopLoss: "92000", takeProfit: "120000" }, facts({ positions: [long] }, 0));
+  same("set on an open one", a.proposal, { action: "protect", marketId: 1, base: "BTC", takeProfit: "120000", stopLoss: "92000" });
+  check("shows what each would make", /120,000.*\+\$25.00/.test(JSON.stringify(a.cards)) && /92,000.*-\$3.00/.test(JSON.stringify(a.cards)), a.cards);
+  same("that survives the trip", perpFromChat({ context: { perp: a.proposal } }), { action: "protect", takeProfit: "120000", stopLoss: "92000", base: "BTC", marketId: 1 });
+  a = await decidePerp({ action: "protect" }, facts({ positions: [long] }));
+  check("opens the form to change or remove", a.proposal?.action === "protect" && /remove/.test(a.text), a);
+  await no("nothing to protect", { action: "protect", market: "BTC", stopLoss: "1" }, facts(), /don't have a BTC perp position/);
+  await no("stop on the wrong side", { action: "protect", market: "BTC", stopLoss: "110000" }, facts({ positions: [long] }), /has to be below/);
+  await no("stop past liquidation", { action: "protect", market: "BTC", stopLoss: "85000" }, facts({ positions: [long] }), /past the liquidation/);
+  a = await decidePerp({ ...btc, takeProfit: "120000", stopLoss: "80000" }, facts());
+  check("open with both", a.proposal?.takeProfit === "120000" && a.proposal.stopLoss === "80000" && /browser closed/.test(a.text), a);
+  await no("not on a limit order", { ...btc, limitPrice: "90000", stopLoss: "80000" }, facts(), /once a limit order has filled/);
+
+  /* What the form may claim is set. */
+  const p = pos(1, "long");
+  const set = { sl: "92000", parentOrderId: "5", side: "long" as const, size: "0.001", entry: 100_000, key: "0xkey" };
+  const noted = { nonce: "3", set: { 1: set } };
+  const st = (n: Parameters<typeof exitsFor>[0], c: string | undefined, q = p, k = ["0xkey"]) => exitsFor(n, c, q, k).state;
+  check("our note is trusted while nothing else changed", st(noted, "3") === "set" && st(noted, "2") === "set");
+  check("changed elsewhere", st(noted, "4") === "unknown" && st(null, "1") === "unknown" && st(noted, undefined) === "unknown");
+  check("never used", st(null, "0") === "none" && st({ nonce: "3", set: {} }, "3") === "none");
+  check("another position in the same market", st(noted, "3", { ...p, entry: 99_000 }) === "unknown" && st(noted, "3", { ...p, size: "0.002" }) === "unknown");
+  check("ATLAS's key was removed", st(noted, "3", p, []) === "unknown");
+  const side = (state: unknown, triggerPrice: string) => ({ plan: { triggerRef: "mark", triggerPrice, orderType: "market", timeInForce: "gtc" }, state });
+  const parent = (o: object) => [{ parentOrderId: "5", marketId: 1, marginMode: "isolated", strategy: { type: "tpSl", takeProfit: null, stopLoss: null, ...o } }] as unknown as Parameters<typeof noteFrom>[1];
+  same("read back from ATLAS", noteFrom("3", parent({ stopLoss: side("armed", "92000"), takeProfit: side({ cancelled: "client" }, "120000") }), [p], "0xkey"), noted);
+  same("ended ones are left out", noteFrom("3", parent({ stopLoss: side("complete", "92000") }), [p], "0xkey"), { nonce: "3", set: {} });
+  same("change one", changes({ tp: "2", sl: "1" }, { tp: "3", sl: "1.0" }), { set: { tp: "3" }, drop: null });
+  same("remove one", changes({ tp: "2", sl: "1" }, { sl: "1" }), { set: {}, drop: "tp" });
+  same("remove all", changes({ sl: "1" }, {}), { set: {}, drop: "both" });
+  same("a short is the other way", planExits({ side: "short", size: "2", entry: 100, liquidation: 150, mark: 100, exits: { tp: "90", sl: "110" } }), { tp: 20, sl: -20 });
 
   check("loss as a share of margin", pnlPercent({ pnl: -4.14, margin: 15.12 }) === "-27.4%" && pnlPercent({ pnl: 1.5, margin: 15 }) === "+10.0%" && pnlPercent({ pnl: 1, margin: null }) === null && pnlPercent({ pnl: -0.001, margin: 15 }) === "0.0%");
   check("cap takes the lower limit", perpCap({ maxPerAction: 1000, maxPerDay: 300 }) === 300 && perpCap(undefined) === 25_000);

@@ -47,6 +47,8 @@ export interface WaitingOrder {
   filled: string;
   remaining: string;
   price: number | null;
+  /** It can only close: what is left of a take profit or stop loss that fired. */
+  closing?: boolean;
 }
 export interface Account {
   /** `none`: ATLAS has never seen this address. `pending`: funded, not enabled. */
@@ -65,6 +67,8 @@ export interface Account {
   /** The wallet's own permission to trade, or null when it has none. */
   key: { mode: "gapless" | "increasing"; full: boolean; last: bigint; feeCapBps: number } | null;
   ownerNonce: bigint;
+  /** Other keys allowed to act here. ATLAS's own is one once a take profit or stop loss was set. */
+  helpers: { address: string; feeCapBps: number }[];
 }
 
 export const NO_ACCOUNT: Account = {
@@ -78,6 +82,7 @@ export const NO_ACCOUNT: Account = {
   owner: true,
   key: null,
   ownerNonce: BigInt(0),
+  helpers: [],
 };
 
 const USDT_ID = 1;
@@ -115,6 +120,7 @@ export function readAccount(
         filled: o.filledSize,
         remaining: o.remainingSize,
         price: num(o.price),
+        ...(o.reduceOnly ? { closing: true } : {}),
       },
     ];
   });
@@ -159,6 +165,13 @@ export function readAccount(
         }
       : null,
     ownerNonce: BigInt(k?.ownerKeyNonce ?? 0),
+    helpers: (k?.keys ?? []).flatMap((key) =>
+      key.instructionKey.toLowerCase() === me
+        ? []
+        : key.bindings
+            .filter((b) => b.accountAddress.toLowerCase() === me && b.nonceMode === "INCREASING")
+            .map((b) => ({ address: key.instructionKey.toLowerCase(), feeCapBps: Number(b.builderFeeCap.perpBps) })),
+    ),
   };
 }
 
@@ -358,7 +371,7 @@ export function planOpen(r: OpenRequest): OpenPlan | { problem: string } {
 }
 
 /** Credits the order to Kaleido, with its fee. */
-const viaKaleido = (builderFeeBps: string): BuilderFee => ({
+export const viaKaleido = (builderFeeBps: string): BuilderFee => ({
   appBuilderId: KALEIDO_BUILDER_ID,
   builderFeeBps,
 });
@@ -429,6 +442,9 @@ const REASONS: Record<number, string> = {
   302: "This market still holds margin from an earlier position or order. Move it back first.",
   303: "That leverage is too high for this market.",
   318: "That is above the largest position this market allows.",
+  98: "This account already has the most keys ATLAS allows. Remove one on ATLAS first.",
+  [-10022]: "This market isn't taking new orders right now.",
+  [-11111]: "ATLAS hasn't finished turning on automatic closing. Try again in a moment.",
   [-20001]: "Too many requests. Wait a moment and try again.",
   [-20015]: "ATLAS is busy. Try again in a moment.",
 };
