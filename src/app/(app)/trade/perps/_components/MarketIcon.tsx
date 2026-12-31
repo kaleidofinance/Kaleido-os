@@ -10,7 +10,7 @@ import { SiAnthropic, SiIntel, SiNvidia, SiOpenai, SiSpacex } from "react-icons/
 import s from "../perps.module.css";
 
 /* ATLAS sends no logos. Coins come from the icon set the rest of the app uses.
-   LIT is left out on purpose: that set's LIT is Lit Protocol, and ATLAS's is Lighter. */
+   LIT is a file instead: that set's LIT is Lit Protocol, and ATLAS's is Lighter. */
 const COINS: Record<string, typeof TokenBTC> = {
   BTC: TokenBTC,
   ETH: TokenETH,
@@ -20,14 +20,25 @@ const COINS: Record<string, typeof TokenBTC> = {
   ZEC: TokenZEC,
 };
 
-/** A mark on a coloured disc: [background, foreground, what to draw]. Letters where we hold no
-    logo, or where the logo is a whole word nobody could read at this size. */
+/** Logos no icon set has. Coins from CoinGecko, Marvell from Wikimedia Commons, the rest from
+    each company's own site. Saved here so that nothing loads from another site. */
+const FILES: Record<string, string> = {
+  ZRO: "/icons/zero.svg",
+  PUMP: "/icons/perps/pump.png",
+  LIT: "/icons/perps/lit.png",
+  MU: "/icons/perps/mu.png",
+  MRVL: "/icons/perps/mrvl.svg",
+  SKHY: "/icons/perps/skhy.png",
+  SMSN: "/icons/perps/smsn.png",
+  SNDK: "/icons/perps/sndk.png",
+};
+
+/** A mark on a coloured disc: [background, foreground, what to draw]. Symbols and letters are for
+    funds, indexes and commodities, which have no logo of their own. */
 const DISCS: Record<string, [string, string, ReactNode]> = {
   NVDA: ["#76b900", "#fff", <SiNvidia key="i" />],
   INTC: ["#0068b5", "#fff", <SiIntel key="i" />],
-  SNDK: ["#e4002b", "#fff", "SD"],
   SPCX: ["#0a0a0a", "#fff", <SiSpacex key="i" />],
-  SMSN: ["#1428a0", "#fff", "S"],
   OPENAI: ["#fff", "#0a0a0a", <SiOpenai key="i" />],
   ANT: ["#d97757", "#fff", <SiAnthropic key="i" />],
   DRAM: ["#3b4a6b", "#fff", <LuMemoryStick key="i" />],
@@ -37,11 +48,6 @@ const DISCS: Record<string, [string, string, ReactNode]> = {
   BRENT: ["#123c4a", "#7fd6ee", <LuDroplet key="i" />],
   US500: ["#1d3f8f", "#fff", "500"],
   US100: ["#0b7285", "#fff", "100"],
-  PUMP: ["#3fae72", "#fff", "P"],
-  LIT: ["#1b1b1f", "#fff", "L"],
-  MU: ["#0077c8", "#fff", "MU"],
-  MRVL: ["#0a0a0a", "#fff", "M"],
-  SKHY: ["#ea002c", "#fff", "SK"],
   EWY: ["#fff", "#0f3d91", "KR"],
 };
 
@@ -54,11 +60,11 @@ export default function MarketIcon({ base }: { base: string }) {
         <Coin size={20} variant="background" />
       </span>
     );
-  if (base === "ZRO")
+  if (Object.hasOwn(FILES, base))
     return (
       <span className={s.icon} aria-hidden>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/icons/zero.svg" alt="" width={20} height={20} />
+        <img src={FILES[base]} alt="" width={20} height={20} />
       </span>
     );
   const [background, color, mark] = Object.hasOwn(DISCS, base)
