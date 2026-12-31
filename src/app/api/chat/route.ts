@@ -38,6 +38,7 @@ import {
   consumeModelRequest,
   peekModelUsage,
 } from "@/lib/ai/credits";
+import { liftCalls } from "@/lib/ai/unfinished";
 import { condenseNote, type ChatStreamEvent } from "@/lib/v2/chatStream";
 import { logAgentTurn } from "@/lib/ai/turnLog";
 import { checkIpRate, clientIp } from "@/lib/ai/ipRate";
@@ -517,7 +518,12 @@ export async function POST(request: NextRequest) {
                   send({ t: "text", d });
                 },
                 onReads: (reads) => {
-                  const note = condenseNote(round);
+                  const note = condenseNote(
+                    liftCalls(
+                      round,
+                      reads.map((r) => r.name),
+                    ).text,
+                  );
                   round = "";
                   send({ t: "round", ...(note ? { note } : {}), reads });
                 },
