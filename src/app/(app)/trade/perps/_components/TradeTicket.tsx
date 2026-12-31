@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useAtlasAccount,
   useAtlasMarkets,
@@ -9,6 +9,7 @@ import {
 } from "@/hooks/atlas/useAtlasAccount";
 import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
 import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
+import type { PerpProposal } from "@/lib/atlas/luca";
 import { marketNote, price, type PerpMarket } from "@/lib/atlas/marketData";
 import {
   KALEIDO_FEE,
@@ -17,6 +18,7 @@ import {
   maxLeverage,
   needsEnabling,
   planOpen,
+  pnlPercent,
   type Quote,
   type WaitingOrder,
 } from "@/lib/atlas/trade";
@@ -41,10 +43,16 @@ export default function TradeTicket({
   market,
   quote,
   live,
+  preset,
+  onDone,
 }: {
   market: PerpMarket;
   quote: Quote | null;
   live: boolean;
+  /** What Luca filled in. The user can still change it. */
+  preset?: PerpProposal;
+  /** Told what happened once an action goes through. */
+  onDone?: (text: string) => void;
 }) {
   const trading = useAtlasTrading();
   const { address, step, move } = trading;
@@ -52,11 +60,11 @@ export default function TradeTicket({
   const { data: markets } = useAtlasMarkets();
   const { data: wallet } = useWalletFunds(address);
   const [view, setView] = useState<"trade" | "withdraw" | "orders">("trade");
-  const [type, setType] = useState<"market" | "limit">("market");
-  const [limitPrice, setLimitPrice] = useState("");
-  const [side, setSide] = useState<"long" | "short">("long");
-  const [margin, setMargin] = useState("");
-  const [wanted, setLeverage] = useState(2);
+  const [type, setType] = useState<"market" | "limit">(preset?.limitPrice ? "limit" : "market");
+  const [limitPrice, setLimitPrice] = useState(preset?.limitPrice ?? "");
+  const [side, setSide] = useState<"long" | "short">(preset?.side ?? "long");
+  const [margin, setMargin] = useState(preset?.margin ?? "");
+  const [wanted, setLeverage] = useState(preset?.leverage ?? 2);
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState<Outcome | null>(null);
 
@@ -95,7 +103,10 @@ export default function TradeTicket({
   const topUp = useTopUp(address, fund?.asset ?? null, adding && enough && !step && !move ? adding.toFixed(2) : null);
 
   useEffect(() => setNote(null), [market.id, view]);
+  const shownMarket = useRef(market.id);
   useEffect(() => {
+    if (shownMarket.current === market.id) return;
+    shownMarket.current = market.id;
     setType("market");
     setLimitPrice("");
   }, [market.id]);
@@ -104,6 +115,7 @@ export default function TradeTicket({
     setNote(null);
     const out = await work;
     setNote(out);
+    if (out.ok) onDone?.(out.text);
     return out.ok;
   };
 
@@ -222,12 +234,21 @@ export default function TradeTicket({
               <span className={position.side === "long" ? s.pos : s.neg}>
                 {position.side === "long" ? "Long" : "Short"} {Number(position.size)} {market.base}
               </span>
-              <span className={`${s.num} ${(position.pnl ?? 0) < 0 ? s.neg : s.pos}`}>
+              <span
+                className={`${s.num} ${(position.pnl ?? 0) < 0 ? s.neg : s.pos}`}
+                title="Profit or loss, and its share of the margin you put in."
+              >
                 {position.pnl === null ? "—" : `${position.pnl < 0 ? "−" : "+"}$${usd(Math.abs(position.pnl))}`}
+                {pnlPercent(position) && ` (${pnlPercent(position)!.replace("-", "−")})`}
               </span>
             </div>
             <dl className={s.lines}>
               <Line label="Entry price" value={price(position.entry, market.decimals)} />
+              <Line
+                label="Market price"
+                value={price(quote?.mark, market.decimals)}
+                title="The price ATLAS uses for your profit or loss and for liquidation."
+              />
               <Line label="Liquidation price" value={price(position.liquidation, market.decimals)} />
               <Line label="Your margin" value={position.margin === null ? "Shared" : `$${usd(position.margin)}`} />
               {account && (

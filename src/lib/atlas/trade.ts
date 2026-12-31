@@ -31,6 +31,12 @@ export interface OpenPosition {
   mode: "cross" | "isolated";
   margin: number | null;
 }
+/** Profit or loss as a share of the margin put in, such as "-27.4%". Null on shared margin. */
+export const pnlPercent = (p: Pick<OpenPosition, "pnl" | "margin">): string | null => {
+  if (p.pnl === null || !p.margin || p.margin <= 0) return null;
+  const v = ((p.pnl / p.margin) * 100).toFixed(1);
+  return `${Number(v) > 0 ? "+" : ""}${Number(v) === 0 ? "0.0" : v}%`;
+};
 /** A limit order that hasn't fully filled yet. */
 export interface WaitingOrder {
   marketId: number;

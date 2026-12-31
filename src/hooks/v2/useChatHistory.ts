@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Intent } from "@/lib/v2/intents";
 import { renderIntent } from "@/lib/v2/intents";
+import type { PerpProposal } from "@/lib/atlas/luca";
 import type { AgentCard } from "@/lib/v2/cards/types";
 import { localCards } from "@/lib/v2/cards";
 import { MAX_THINKING_LINE } from "@/lib/v2/chatStream";
@@ -30,6 +31,8 @@ export interface Msg {
    * titles as `planSummary` instead).
    */
   plan?: Intent[];
+  /** A perp trade ready to review in the form. Not stored: it is priced for now. */
+  perp?: PerpProposal;
   /**
    * The step to resume this plan at — set when the review panel stops part-way
    * (a decline, a revert, a pause) so re-opening the plan does not re-sign the

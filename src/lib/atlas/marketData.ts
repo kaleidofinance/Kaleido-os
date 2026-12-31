@@ -47,6 +47,19 @@ const NAMES: Record<string, [string, Group]> = {
   BRENT: ["Brent crude oil", "Commodities"],
 };
 
+/** Other things people call them. */
+const ALSO: Record<string, string> = {
+  oil: "WTI", crude: "WTI", "crude oil": "WTI", wti: "WTI", brent: "BRENT", "s&p": "US500", "s&p 500": "US500",
+  sp500: "US500", spx: "US500", nasdaq: "US100", "nasdaq 100": "US100", "us 100": "US100", hynix: "SKHY",
+  layerzero: "ZRO", lighter: "LIT", pump: "PUMP", pumpfun: "PUMP",
+};
+/** The ticker for a market named in a sentence, or null when it isn't one we know. */
+export function wellKnownMarket(said: string): string | null {
+  const q = said.trim().toLowerCase();
+  if (Object.hasOwn(ALSO, q)) return ALSO[q];
+  return Object.keys(NAMES).find((k) => k.toLowerCase() === q || NAMES[k][0].toLowerCase() === q) ?? null;
+}
+
 const decimalsOf = (step: string) => step.split(".")[1]?.replace(/0+$/, "").length ?? 0;
 
 /** Every perp ATLAS lists, so one it adds appears here without a release. */

@@ -1,4 +1,5 @@
 import type { CapabilitySnapshot } from "./capabilities";
+import { PERP_TOOLS, TRADE_PERP } from "./perpTools";
 import type { ToolSpec } from "./types";
 
 /**
@@ -1274,6 +1275,10 @@ export const EXECUTE_TOOLS = new Set(
   TOOL_CATALOG.filter((t) => t.kind === "execute").map((t) => t.name),
 );
 
+/** Whether a model's call is something to sign rather than something to read. */
+export const isExecuteTool = (name: string): boolean =>
+  EXECUTE_TOOLS.has(name) || name === TRADE_PERP;
+
 /**
  * Every tool name the catalog declares, read or execute.
  *
@@ -1325,7 +1330,7 @@ const ORDER_TOOLS = new Set(["placeLimitOrder", "cancelOrders", "getOrders"]);
  */
 export function filterToolsForTurn(
   capabilities?: CapabilitySnapshot,
-  opts?: { readOnly?: boolean },
+  opts?: { readOnly?: boolean; perps?: boolean },
 ): ToolSpec[] {
   const excluded = new Set<string>();
   if (capabilities) {
@@ -1352,7 +1357,7 @@ export function filterToolsForTurn(
       }
     }
   }
-  return TOOL_CATALOG.filter((tool) => {
+  return [...TOOL_CATALOG, ...(opts?.perps ? PERP_TOOLS : [])].filter((tool) => {
     if (opts?.readOnly && tool.kind === "execute") return false;
     return !excluded.has(tool.name);
   });

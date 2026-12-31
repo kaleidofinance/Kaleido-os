@@ -2,33 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ethers } from "ethers";
-import type { SymbolInfo, Ticker } from "@/lib/atlas/api.generated";
-import { AtlasError, atlasClient } from "@/lib/atlas/client";
+import { atlas, loadAccount } from "@/lib/atlas/account";
+import type { Ticker } from "@/lib/atlas/api.generated";
 import { loadTerms } from "@/lib/atlas/enable";
 import { FUNDING_ASSETS, assetKey, type FundingAsset } from "@/lib/atlas/funding";
-import { toMarkets } from "@/lib/atlas/marketData";
-import { NO_ACCOUNT, readAccount, type Account } from "@/lib/atlas/trade";
+import { loadMarkets } from "@/lib/atlas/luca";
 import { readContracts } from "@/lib/chain/multicall";
 import { readTokenBalance } from "@/lib/chain/tokenBalance";
 
-export const atlas = atlasClient();
-const UNKNOWN_ACCOUNT = -12015;
-
-const orNone = <T,>(p: Promise<T>): Promise<T | null> =>
-  p.catch((e) => {
-    if (e instanceof AtlasError && e.code === UNKNOWN_ACCOUNT) return null;
-    throw e;
-  });
-
-export async function loadAccount(wallet: string): Promise<Account> {
-  const accountAddress = wallet.toLowerCase();
-  const [state, keys, orders] = await Promise.all([
-    orNone(atlas.call("atlas.getAccountState", { accountAddress })),
-    orNone(atlas.call("atlas.getKeys", { accountAddress })),
-    orNone(atlas.call("atlas.getOpenOrders", { accountAddress, limit: 500 })),
-  ]);
-  return state ? readAccount(wallet, state, keys, orders?.rows) : NO_ACCOUNT;
-}
+export { atlas, loadAccount };
 
 export const useAtlasAccount = (wallet: string | undefined) =>
   useQuery({
@@ -44,12 +26,7 @@ export const useAtlasMarkets = () =>
     queryKey: ["atlas-markets"],
     staleTime: 60_000,
     refetchInterval: 60_000,
-    queryFn: async () => {
-      const symbols = await atlas.call("atlas.getSymbols", { kind: "perp" });
-      const info: Record<number, SymbolInfo> = {};
-      for (const m of symbols) if (m.marketId !== undefined) info[m.marketId] = m;
-      return { list: toMarkets(symbols), info };
-    },
+    queryFn: loadMarkets,
   });
 
 /** Prices for the market list: one request for all of them, repeated while it is open. */

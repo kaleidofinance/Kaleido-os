@@ -5,7 +5,7 @@ import type {
   ExecuteCall,
   ReadCall,
 } from "../types";
-import { EXECUTE_TOOLS } from "../toolCatalog";
+import { isExecuteTool } from "../toolCatalog";
 import { sseData } from "./sse";
 import { parseToolArgs } from "./toolArgs";
 
@@ -194,13 +194,13 @@ export class ClaudeProvider implements ChatProvider {
        addresses and decimals. Doing that here would mean doing it twice, once
        per provider. */
     const executes: ExecuteCall[] = toolUses
-      .filter((b) => EXECUTE_TOOLS.has(b.name as string))
+      .filter((b) => isExecuteTool(b.name as string))
       .map((b) => ({ name: b.name as string, args: b.input ?? {} }));
 
     // Every non-execute tool_use is a READ request — none are dropped, so the
     // whole catalog is reachable, not just whichever tool got hardcoded.
     const reads: ReadCall[] = toolUses
-      .filter((b) => !EXECUTE_TOOLS.has(b.name as string))
+      .filter((b) => !isExecuteTool(b.name as string))
       .map((b) => ({
         ...(b.id ? { id: b.id } : {}),
         name: b.name as string,

@@ -244,6 +244,11 @@ const READ_LABELS: Record<string, (args: Record<string, unknown>) => string> = {
       ? `Priced the ${from} → ${to} route`
       : "Looked for a swap route";
   },
+  getPerpMarkets: (a) => {
+    const market = str(a.market);
+    return market ? `Checked the ${market} perp` : "Checked the perp markets";
+  },
+  getPerpAccount: () => "Checked your ATLAS account",
   getLivePools: () => "Checked the live Kaleido pools",
   getLendingAssets: () => "Checked which assets can be lent and borrowed",
   getYieldSources: () => "Checked where yield is available",

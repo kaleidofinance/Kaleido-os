@@ -5,7 +5,7 @@ import type {
   ExecuteCall,
   ReadCall,
 } from "../types";
-import { EXECUTE_TOOLS } from "../toolCatalog";
+import { isExecuteTool } from "../toolCatalog";
 import { sseData } from "./sse";
 import { parseToolArgs } from "./toolArgs";
 
@@ -165,7 +165,7 @@ export class OpenAIProvider implements ChatProvider {
     for (const c of calls) {
       const parsed = args(c);
       if (!parsed) continue;
-      if (EXECUTE_TOOLS.has(c.function.name)) {
+      if (isExecuteTool(c.function.name)) {
         executes.push({ name: c.function.name, args: parsed });
       } else {
         reads.push({
