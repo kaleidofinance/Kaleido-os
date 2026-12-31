@@ -10,7 +10,8 @@ import {
   type ReadCall,
 } from "./index";
 import { PERP_PROMPT, isPerpTool, runPerpRead } from "./perpTools";
-import { filterToolsForTurn } from "./toolCatalog";
+import { filterToolsForTurn, isExecuteTool } from "./toolCatalog";
+import { GAVE_UP, NUDGE, liftCalls, onlyAnnounces } from "./unfinished";
 import { readKey } from "./readKey";
 import { capabilityPrompt, type CapabilitySnapshot } from "./capabilities";
 import { targetChainHint } from "./targetChain";
@@ -326,13 +327,23 @@ export async function runAgent(
   /* One call site for the model, so every round streams or none does. Streaming
      is chosen per turn rather than per provider: the caller asking for deltas is
      what makes them worth the different code path. */
-  const ask = () =>
-    events?.onText && provider.chatStream
+  const names = tools.map((t) => t.name);
+  let writtenTrade = false;
+  const ask = async (): Promise<ChatResult> => {
+    const reply = await (events?.onText && provider.chatStream
       ? provider.chatStream(
           { system: systemFinal, messages, tools },
           events.onText,
         )
-      : provider.chat({ system: systemFinal, messages, tools });
+      : provider.chat({ system: systemFinal, messages, tools }));
+    /* A read written out as text is run like any other. A trade written that way
+       is not trusted: the model is asked again instead. */
+    const lifted = liftCalls(reply.text, names);
+    if (!lifted.calls.length) return reply;
+    const reads = lifted.calls.filter((c) => !isExecuteTool(c.name));
+    if (reads.length < lifted.calls.length) writtenTrade = true;
+    return { ...reply, text: lifted.text, reads: [...reply.reads, ...reads] };
+  };
 
   let result = await ask();
   /* Grounding passes that ran. Incremented once per loop iteration that fed a
@@ -366,7 +377,22 @@ export async function runAgent(
     MAX_READ_ROUNDS,
     input.maxReadRounds ?? MAX_READ_ROUNDS,
   );
+  /* Replies that only announced a check. Two more tries, then we say so. */
+  let nudges = 0;
+  const unfinished = () =>
+    result.executes.length === 0 &&
+    (writtenTrade || onlyAnnounces(result.text));
+  const nudge = async () => {
+    nudges++;
+    writtenTrade = false;
+    messages.push({ role: "assistant", content: result.text || "(no answer)" });
+    messages.push({ role: "user", content: NUDGE });
+    /* Tells the client that the prose so far was a step, not the answer. */
+    events?.onReads?.([]);
+    result = await ask();
+  };
   for (let round = 0; round < roundCap; round++) {
+    while (nudges < 2 && result.reads.length === 0 && unfinished()) await nudge();
     // Execute verbs mean it had what it needed — stop.
     if (result.executes.length > 0) break;
 
@@ -443,6 +469,11 @@ export async function runAgent(
 
     rounds++;
     result = await ask();
+  }
+
+  if (roundCap > 0) {
+    while (nudges < 2 && unfinished()) await nudge();
+    if (unfinished()) result = { ...result, text: GAVE_UP };
   }
 
   return { ...result, trace, rounds };

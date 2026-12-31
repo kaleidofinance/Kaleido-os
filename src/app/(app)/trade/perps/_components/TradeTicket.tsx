@@ -98,6 +98,8 @@ export default function TradeTicket({
     covers.find((f) => f.asset.chainId === trading.chainId) ??
     covers[0] ??
     [...funds].sort((a, b) => b.amount - a.amount)[0];
+  /* One payment comes from one token, so this is the largest of them, not the sum. */
+  const most = Math.max(0, ...funds.map((f) => f.amount));
   const enough = !!fund && fund.amount >= adding;
 
   const topUp = useTopUp(address, fund?.asset ?? null, adding && enough && !step && !move ? adding.toFixed(2) : null);
@@ -332,7 +334,18 @@ export default function TradeTicket({
             )}
 
             <label className={s.field}>
-              <span>You put in</span>
+              <span className={s.split}>
+                <span>You put in</span>
+                {account && !!most && (
+                  <span
+                    className={s.num}
+                    title="Type more than your ATLAS balance and the rest is taken from your wallet in the same step."
+                  >
+                    {account.free >= 0.01 ? `${account.freeText} here + ` : ""}
+                    {usd(most)} in wallet
+                  </span>
+                )}
+              </span>
               <span className={s.input}>
                 <input
                   inputMode="decimal"
