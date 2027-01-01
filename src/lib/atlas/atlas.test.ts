@@ -382,20 +382,16 @@ async function safety() {
     tx(order(), 5042).digest !== digest && tx(order(), 5042).typed.value.txType === 0,
   );
 
-  const saved = [process.env.ATLAS_ENABLED, process.env.ATLAS_ALLOWLIST];
-  const gate = (on: string, list: string, who: string | null = ME) => {
+  const saved = process.env.ATLAS_ENABLED;
+  const gate = (on: string, who: string | null = ME) => {
     process.env.ATLAS_ENABLED = on;
-    process.env.ATLAS_ALLOWLIST = list;
     return atlasAllows(who);
   };
-  check("off by default", !gate("", ME));
-  check("on with an empty list lets nobody in", !gate("1", ""));
-  check("on with the wallet listed, any case", gate("1", ` ${KALEIDO_BUILDER_ID} , ${ME.toUpperCase().replace("0X", "0x")}`));
-  check("on with another wallet listed", !gate("1", KALEIDO_BUILDER_ID));
-  check("no address", !gate("1", ME, null));
-  for (const [i, k] of ["ATLAS_ENABLED", "ATLAS_ALLOWLIST"].entries())
-    if (saved[i] === undefined) delete process.env[k];
-    else process.env[k] = saved[i];
+  check("off by default", !gate(""));
+  check("on for every wallet", gate("1") && gate("1", KALEIDO_BUILDER_ID));
+  check("no address, or not one", !gate("1", null) && !gate("1", "hello"));
+  if (saved === undefined) delete process.env.ATLAS_ENABLED;
+  else process.env.ATLAS_ENABLED = saved;
 }
 
 async function outcomes() {

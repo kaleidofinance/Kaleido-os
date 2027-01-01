@@ -19,6 +19,7 @@ import { enableStatements, type TermsToAccept } from "@/lib/atlas/enable";
 import {
   MIN_MOVE,
   RELAY_API,
+  quoteBody,
   RELAY_DEPOSITORY,
   assetKey,
   checkTopUp,
@@ -118,7 +119,19 @@ export async function fetchFunding(r: FundingRequest): Promise<unknown> {
   });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body) throw new Error(body?.error ?? "Relay didn't answer. Try again.");
-  return body;
+  if (!body.keyless) return body;
+  /* No key on our server, so ask from here; see app/api/atlas/relay/quote. */
+  const direct = await fetch(`${RELAY_API}/quote/v2`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(quoteBody(r)),
+    signal: AbortSignal.timeout(12_000),
+  }).catch(() => null);
+  if (direct?.status === 429) throw new Error("Too many price checks. Wait a minute and try again.");
+  const quote = await direct?.json().catch(() => null);
+  if (!direct || !quote) throw new Error("Relay didn't answer. Try again.");
+  if (!direct.ok) throw new Error("There's no route for this amount right now.");
+  return quote;
 }
 
 async function readRelay(requestId: string): Promise<{ state: RelayStatus; seen: boolean } | null> {
