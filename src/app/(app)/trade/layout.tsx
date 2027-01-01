@@ -5,8 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Nav from "@/components/v2/Nav";
 import { ChartPanelProvider, ChartSlot } from "@/components/v2/ChartPanel";
-import { useAtlasAccess } from "@/hooks/atlas/useAtlasAccess";
-import { useWalletV2 } from "@/hooks/v2/useWalletV2";
+import { useAtlasOpen } from "@/hooks/atlas/useAtlasAccess";
 import s from "./trade.module.css";
 
 /**
@@ -38,8 +37,7 @@ export default function TradeLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isAgent = pathname === "/trade/agent";
   const isPerps = pathname === "/trade/perps";
-  /* Private while ATLAS trading is being built: only listed wallets see the tab. */
-  const showPerps = useAtlasAccess(useWalletV2().address) === true;
+  const showPerps = useAtlasOpen() === true;
   const tabs = showPerps ? [...TABS, PERPS_TAB] : TABS;
 
   return (

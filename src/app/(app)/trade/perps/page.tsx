@@ -24,7 +24,7 @@ export default function PerpsPage() {
       ) : allowed === undefined ? (
         <p>Checking your wallet…</p>
       ) : (
-        <p>Perps isn&apos;t available for this wallet.</p>
+        <p>Perps isn&apos;t available right now.</p>
       )}
     </div>
   );

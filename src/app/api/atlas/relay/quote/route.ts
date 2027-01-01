@@ -10,11 +10,11 @@ export const runtime = "nodejs";
  * A Relay quote for moving money between a wallet and its own ATLAS account.
  *
  * Here only because Relay's key must stay on the server. It is not a general
- * proxy: listed wallets, our own list of coins, and always back to the same
- * person. The browser checks the answer before using it; see lib/atlas/funding.ts.
+ * proxy: our own list of coins, and always back to the same person. The browser checks the answer before using it; see lib/atlas/funding.ts.
  *
- * Without RELAY_API_KEY it uses the older keyless quote, which Relay limits to a
- * few a minute and is retiring.
+ * Without RELAY_API_KEY it answers `keyless`, and the browser asks Relay itself.
+ * Relay allows about four keyless quotes a minute per connection, which every user
+ * would share if they went through this server. Relay retires them in February 2027.
  */
 export async function POST(req: NextRequest) {
   const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
   const asset = typeof b?.asset === "string" ? findAsset(b.asset) : undefined;
   const direction = b?.direction;
   if (!ethers.isAddress(user) || !atlasAllows(user))
-    return fail("Perps isn't available for this wallet.", 403);
+    return fail("Perps isn't available right now.", 403);
   if (!asset || (direction !== "in" && direction !== "out")) return fail("Unknown coin.", 400);
 
   let body: ReturnType<typeof quoteBody>;
@@ -34,10 +34,11 @@ export async function POST(req: NextRequest) {
     return fail((e as Error).message, 400);
   }
   const key = process.env.RELAY_API_KEY;
+  if (!key) return NextResponse.json({ keyless: true }, { headers: { "Cache-Control": "no-store" } });
   try {
-    const res = await fetch(`${RELAY_API}/quote/${key ? "v3" : "v2"}`, {
+    const res = await fetch(`${RELAY_API}/quote/v3`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...(key ? { "x-api-key": key } : {}) },
+      headers: { "content-type": "application/json", "x-api-key": key },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(12_000),
       cache: "no-store",

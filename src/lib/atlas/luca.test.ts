@@ -139,7 +139,7 @@ async function main() {
   check("a bad proposal is dropped", perpFromChat({ context: { perp: { action: "open", base: "BTC", marketId: 1 } } }) === undefined && perpFromChat({}) === undefined);
   const names = (o: object) => filterToolsForTurn(undefined, o).map((t) => t.name);
   check("others never see the tools", !names({}).includes(TRADE_PERP) && !TOOL_CATALOG.some((t) => t.name === TRADE_PERP));
-  check("listed wallets do, except in research mode", names({ perps: true }).includes(TRADE_PERP) && !names({ perps: true, readOnly: true }).includes(TRADE_PERP));
+  check("wallets do when ATLAS is on, except in research mode", names({ perps: true }).includes(TRADE_PERP) && !names({ perps: true, readOnly: true }).includes(TRADE_PERP));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

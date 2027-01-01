@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import { atlasAllows } from "@/lib/atlas/access";
+import { NextResponse } from "next/server";
+import { atlasEnabled } from "@/lib/atlas/access";
 
 export const dynamic = "force-dynamic";
 
-/** Whether Kaleido should show ATLAS to this wallet. See lib/atlas/access.ts. */
-export async function GET(req: NextRequest) {
+/** Whether Kaleido is offering ATLAS. See lib/atlas/access.ts. */
+export async function GET() {
   return NextResponse.json(
-    { allowed: atlasAllows(req.nextUrl.searchParams.get("address")) },
+    { allowed: atlasEnabled() },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
