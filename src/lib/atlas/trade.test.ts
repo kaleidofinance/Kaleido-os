@@ -249,15 +249,27 @@ function relayOut(): { req: FundingRequest; q: Any } {
   };
 }
 
+/** The same quote as Relay's v3 writes it: data on the step, one request id on top. */
+const v3 = (q: Any): Any => ({
+  ...q,
+  requestId: ID,
+  steps: q.steps.map((s: Any) => ({ id: s.id, kind: "transaction", status: "incomplete", data: s.items[0].data })),
+});
+
+const flat = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? String(x) : x));
+
 function money() {
   console.log("\nWhat a Relay quote may make a wallet do");
   const good = relayIn("50.00", "50120000");
   const t = checkTopUp(good.req, good.q);
   check("a matching quote passes", t.pay === BigInt(50120000) && t.payText === "50.12" && t.to === RELAY_DEPOSITORY);
+  eq("Relay's v3 layout gives the same payment", flat(checkTopUp(good.req, v3(good.q))), flat(t));
+  throws("v3 without a request id", () => checkTopUp(good.req, { ...v3(good.q), requestId: undefined }));
   const bad = (name: string, change: (q: Any) => void) => {
     const x = relayIn("50.00", "50120000");
     change(x.q);
     throws(name, () => checkTopUp(x.req, x.q));
+    throws(`${name}, v3`, () => checkTopUp(x.req, v3(x.q)));
   };
   const call = (...a: unknown[]) => (q: Any) => (q.steps[1].items[0].data.data = DEPOSIT.encodeFunctionData("depositErc20", a));
   const stranger = "0x" + "11".repeat(20);
@@ -277,10 +289,12 @@ function money() {
 
   const out = relayOut();
   eq("a withdrawal passes", checkWithdrawal(out.req, out.q).receiveText, "9.95");
+  eq("and the same from v3", flat(checkWithdrawal(out.req, v3(out.q))), flat(checkWithdrawal(out.req, out.q)));
   const badOut = (name: string, change: (t: Any, q: Any) => void) => {
     const x = relayOut();
     change(x.q.steps[0].items[0].data.atlasRawTransfer, x.q);
     throws(name, () => checkWithdrawal(x.req, x.q));
+    throws(`${name}, v3`, () => checkWithdrawal(x.req, v3(x.q)));
   };
   badOut("sent to another ATLAS account", (x) => (x.toAccountAddress = stranger));
   badOut("a larger amount", (x) => (x.amount = "2000000000"));

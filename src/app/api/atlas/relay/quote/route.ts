@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
 import { atlasAllows } from "@/lib/atlas/access";
+import { checkIpRate, clientIp } from "@/lib/ai/ipRate";
 import { RELAY_API, findAsset, quoteBody } from "@/lib/atlas/funding";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,10 @@ export async function POST(req: NextRequest) {
   }
   const key = process.env.RELAY_API_KEY;
   if (!key) return NextResponse.json({ keyless: true }, { headers: { "Cache-Control": "no-store" } });
+  /* One visitor can't use up the allowance that our key gives everyone. */
+  const ip = clientIp(req.headers);
+  if (ip && !(await checkIpRate(`relay:${ip}`)).allowed)
+    return fail("Too many price checks. Wait a minute and try again.", 429);
   try {
     const res = await fetch(`${RELAY_API}/quote/v3`, {
       method: "POST",
