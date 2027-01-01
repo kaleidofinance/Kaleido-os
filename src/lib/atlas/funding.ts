@@ -124,8 +124,17 @@ function checkParties(r: FundingRequest, d: Json) {
   return body;
 }
 
+/**
+ * The quote's steps in order. Relay's v3 quote puts `data` on the step; v2, still
+ * used without a key, puts it in the step's `items`.
+ */
+const stepsOf = (q: Json): Json[] =>
+  (Array.isArray(q.steps) ? (q.steps as Json[]) : []).flatMap((s) =>
+    Array.isArray(s?.items) ? s.items.map((i: Json) => ({ id: s.id, data: i?.data })) : [s],
+  );
+
 function requestIdOf(q: Json): string {
-  const id = q.steps?.at(-1)?.requestId;
+  const id = q.requestId ?? q.steps?.at(-1)?.requestId;
   must(ethers.isHexString(id, 32), "request id");
   return id;
 }
@@ -143,10 +152,11 @@ export function checkTopUp(r: FundingRequest, quote: unknown): TopUp {
   must(out >= BigInt(body.amount), "amount to arrive");
   costCheck(Number(ethers.formatUnits(pay, r.asset.decimals)), Number(r.usdt));
 
-  const step = q.steps?.at(-1);
-  must(step?.id === "deposit" && step.items?.length === 1, "steps");
-  must((q.steps as Json[]).slice(0, -1).every((s) => s.id === "approve"), "steps");
-  const tx = step.items[0].data as Json;
+  const steps = stepsOf(q);
+  const step = steps.at(-1);
+  must(step?.id === "deposit" && step.data, "steps");
+  must(steps.slice(0, -1).every((s) => s?.id === "approve"), "steps");
+  const tx = step!.data as Json;
   must(tx.chainId === r.asset.chainId, "chain");
   must(same(tx.to, RELAY_DEPOSITORY), "contract");
   must(BigInt(tx.value ?? 0) === BigInt(0), "native amount");
@@ -173,8 +183,9 @@ export function checkTopUp(r: FundingRequest, quote: unknown): TopUp {
 export function checkWithdrawal(r: FundingRequest, quote: unknown): Withdrawal {
   const q = (quote ?? {}) as Json;
   const body = checkParties(r, q.details);
-  must(q.steps?.length === 1 && q.steps[0].items?.length === 1, "steps");
-  const t = q.steps[0].items[0].data?.atlasRawTransfer as Json | undefined;
+  const steps = stepsOf(q);
+  must(steps.length === 1, "steps");
+  const t = steps[0]?.data?.atlasRawTransfer as Json | undefined;
   must(t, "transfer");
   must(same(t!.fromAccountAddress, r.user), "account");
   must(same(t!.toAccountAddress, RELAY_ATLAS_ACCOUNT), "receiving account");
