@@ -14,6 +14,7 @@ import { getContracts } from "@/constants/registry";
 import { isKnownBridgeAddress, isKnownBridgeSpender } from "@/lib/bridge/route";
 import { isKnownCctpTarget } from "@/lib/bridge/cctp";
 import { isKnownSwapRouter } from "@/lib/swap/kyberswap";
+import { isKnownZeroxRouter } from "@/lib/swap/zerox";
 import {
   TRANSACTION_TASK_POINTS,
   transactionTaskColumn,
@@ -369,6 +370,11 @@ export async function POST(req: Request) {
         isKnownSwapRouter(verifiedChainId!, target)
       ) {
         verifiedProvider = "kyberswap";
+      } else if (
+        verifiedOperation === "aggregatorSwap" &&
+        isKnownZeroxRouter(verifiedChainId!, target)
+      ) {
+        verifiedProvider = "0x";
       } else if (
         (verifiedOperation === "swap" || verifiedOperation === "swapMultiHop") &&
         getContracts(verifiedChainId!).v3Router?.toLowerCase() === target

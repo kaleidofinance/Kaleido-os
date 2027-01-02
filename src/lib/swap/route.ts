@@ -2,6 +2,7 @@ import { ethers } from "ethers";
 import { getKyberSwapExecution } from "@/lib/swap/kyberswap";
 import { getFlyTradeExecution, hasFlyTrade } from "@/lib/swap/flytrade";
 import { getLifiSwapExecution, hasLifiSwap } from "@/lib/swap/lifi";
+import { getZeroxSwapExecution, hasZeroxSwap } from "@/lib/swap/zerox";
 import { getSynthraExecution } from "@/lib/swap/synthra";
 import { getPeachTradeExecution } from "@/lib/peach/route";
 import { getSynthraLaunchpadTradeExecution } from "@/lib/synthraLaunchpad/route";
@@ -108,7 +109,7 @@ export async function resolveSwapRoute(
       };
     }
   }
-  const [kyber, fly, lifi, synthra] = await Promise.all([
+  const [kyber, fly, lifi, synthra, zerox] = await Promise.all([
     getKyberSwapExecution(request),
     hasFlyTrade(args.chainId)
       ? getFlyTradeExecution(request)
@@ -121,12 +122,16 @@ export async function resolveSwapRoute(
       decimalsIn: args.decimalsIn,
       decimalsOut: args.decimalsOut,
     }),
+    hasZeroxSwap(args.chainId)
+      ? getZeroxSwapExecution(request)
+      : Promise.resolve(null),
   ]);
   const candidates = [
     { exec: kyber, venue: "kyberswap" },
     { exec: fly, venue: "fly" },
     { exec: lifi, venue: "lifi" },
     { exec: synthra, venue: "synthra" },
+    { exec: zerox, venue: "0x" },
   ].filter((c): c is { exec: NonNullable<typeof c.exec>; venue: string } =>
     Boolean(c.exec),
   );
@@ -151,6 +156,9 @@ export async function resolveSwapRoute(
     venue: best!.venue,
     ...(best!.venue === "synthra" && synthra
       ? { minimumOut: synthra.minimumOut }
+      : {}),
+    ...(best!.venue === "0x" && zerox
+      ? { minimumOut: zerox.minimumOut }
       : {}),
   };
 }

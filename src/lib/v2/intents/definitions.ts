@@ -15,6 +15,7 @@ import { encodeV3Path } from "@/lib/dex/route";
 import { getKyberSwapExecution } from "@/lib/swap/kyberswap";
 import { getFlyTradeExecution } from "@/lib/swap/flytrade";
 import { getLifiSwapExecution } from "@/lib/swap/lifi";
+import { getZeroxSwapExecution } from "@/lib/swap/zerox";
 import { getSynthraExecution } from "@/lib/swap/synthra";
 import { getPeachTradeExecution } from "@/lib/peach/route";
 import { getSynthraLaunchpadTradeExecution } from "@/lib/synthraLaunchpad/route";
@@ -726,7 +727,8 @@ export async function freshAggregatorCall(
     i.venue !== "peach" &&
     i.venue !== "synthra-launchpad" &&
     i.venue !== "elysium" &&
-    i.venue !== "lifi"
+    i.venue !== "lifi" &&
+    i.venue !== "0x"
   )
     return { to: i.to, data: i.data, value: i.value };
   const resolver =
@@ -736,6 +738,8 @@ export async function freshAggregatorCall(
         ? getFlyTradeExecution
         : i.venue === "lifi"
           ? getLifiSwapExecution
+          : i.venue === "0x"
+          ? getZeroxSwapExecution
           : i.venue === "elysium"
             ? getElysiumTradeExecution
             : getPeachTradeExecution;

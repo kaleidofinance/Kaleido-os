@@ -66,6 +66,7 @@ import {
 import { getKyberSwapExecution } from "@/lib/swap/kyberswap";
 import { getFlyTradeExecution, hasFlyTrade } from "@/lib/swap/flytrade";
 import { getLifiSwapExecution, hasLifiSwap } from "@/lib/swap/lifi";
+import { getZeroxSwapExecution, hasZeroxSwap } from "@/lib/swap/zerox";
 import { getSynthraExecution } from "@/lib/swap/synthra";
 import {
   synthraExecutorsFor,
@@ -2134,7 +2135,7 @@ async function aggregatorQuote(
   };
   const candidates: { venue: string; amountOut: number }[] = [];
   if (address && ethers.isAddress(address)) {
-    const [kyber, fly, lifi, synthra] = await Promise.all([
+    const [kyber, fly, lifi, synthra, zerox] = await Promise.all([
       hasKyberSwap(chainId)
         ? getKyberSwapExecution(request)
         : Promise.resolve(null),
@@ -2151,7 +2152,15 @@ async function aggregatorQuote(
             decimalsOut: outTok.decimals,
           })
         : Promise.resolve(null),
+      hasZeroxSwap(chainId)
+        ? getZeroxSwapExecution(request)
+        : Promise.resolve(null),
     ]);
+    if (zerox)
+      candidates.push({
+        venue: "0x",
+        amountOut: Number(ethers.formatUnits(zerox.amountOut, outTok.decimals)),
+      });
     if (kyber)
       candidates.push({
         venue: "KyberSwap",

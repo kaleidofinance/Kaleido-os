@@ -14,6 +14,7 @@ import {
 import { isKnownFlyTradeRouter } from "@/lib/swap/flytrade";
 import { isKnownSwapRouter, nativeSwapErc20 } from "@/lib/swap/kyberswap";
 import { isKnownLifiSwapRouter } from "@/lib/swap/lifi";
+import { isKnownZeroxRouter } from "@/lib/swap/zerox";
 import { isSynthraRouter } from "@/lib/swap/synthra";
 import { isKnownTowerRouter } from "@/lib/swap/tower";
 
@@ -47,12 +48,13 @@ const KALEIDO_TAG = Buffer.from("kaleido").toString("hex");
 
 const norm = (a: string | null | undefined) => (a ?? "").toLowerCase();
 
-type Router = "kyberswap" | "lifi" | "kaleido" | "partner";
+type Router = "kyberswap" | "lifi" | "zerox" | "kaleido" | "partner";
 
 function routerOf(chainId: number, address: string): Router | null {
   if (!address) return null;
   if (isKnownSwapRouter(chainId, address)) return "kyberswap";
   if (isKnownLifiSwapRouter(chainId, address)) return "lifi";
+  if (isKnownZeroxRouter(chainId, address)) return "zerox";
   if (norm(getContracts(chainId).v3Router) === norm(address))
     return "kaleido";
   if (
@@ -166,7 +168,9 @@ export async function judgeSwap(
         ? norm(tx.data).includes(KALEIDO_TAG)
         : router === "lifi"
           ? await lifiIsOurs()
-          : true;
+          : router === "zerox"
+            ? false /* shared by every 0x app: only our fee marks it as ours */
+            : true;
     if (!ours) return { ok: false, reason: "not made through Kaleido" };
   }
 

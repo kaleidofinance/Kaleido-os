@@ -4,6 +4,7 @@ import { ELYSIUM_CHAIN_ID, ELYSIUM_LAUNCHPADS } from "@/lib/elysium/addresses";
 import { hasFlyTrade } from "@/lib/swap/flytrade";
 import { hasKyberSwap } from "@/lib/swap/kyberswap";
 import { hasLifiSwap } from "@/lib/swap/lifi";
+import { hasZeroxSwap } from "@/lib/swap/zerox";
 import { hasTowerSwap } from "@/lib/swap/tower";
 import {
   synthraExecutorsFor,
@@ -169,6 +170,7 @@ export function integrationsForChain(
   if (hasKyberSwap(chainId))
     out.push(aggregator("kyberswap", "KyberSwap", chainId));
   if (hasLifiSwap(chainId)) out.push(aggregator("lifi", "LI.FI", chainId));
+  if (hasZeroxSwap(chainId)) out.push(aggregator("0x", "0x", chainId));
   if (hasFlyTrade(chainId))
     out.push(aggregator("flytrade", "Fly.trade", chainId));
   if (hasTowerSwap(chainId))
