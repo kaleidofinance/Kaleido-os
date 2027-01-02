@@ -29,7 +29,7 @@ assert.equal(
 
 assert.deepEqual(
   aggregatorIntegrations(5042).map((item) => item.name),
-  ["Synthra", "KyberSwap", "LI.FI", "Fly.trade", "Tower Exchange"],
+  ["Synthra", "KyberSwap", "LI.FI", "0x", "Fly.trade", "Tower Exchange"],
 );
 
 assert.deepEqual(launchpadIntegrations(56), []);
@@ -39,7 +39,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   aggregatorIntegrations(4663).map((item) => item.name),
-  ["Synthra", "KyberSwap", "LI.FI", "Fly.trade"],
+  ["Synthra", "KyberSwap", "LI.FI", "0x", "Fly.trade"],
 );
 assert.deepEqual(launchpadIntegrations(99801, "testnet"), []);
 const elysiumLaunchpads = launchpadIntegrations(99901);
@@ -76,7 +76,7 @@ assert.equal(
 );
 assert.deepEqual(
   aggregatorIntegrations(56).map((item) => item.name),
-  ["KyberSwap", "LI.FI", "Fly.trade"],
+  ["KyberSwap", "LI.FI", "0x", "Fly.trade"],
 );
 assert.equal(aggregatorIntegrations(99801, "testnet").length, 0);
 

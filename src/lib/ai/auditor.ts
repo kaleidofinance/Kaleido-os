@@ -36,6 +36,11 @@ import { isSynthraLaunchpad } from "@/lib/swap/synthraDeployments";
 import { readSynthraLaunchpadToken } from "@/lib/synthraLaunchpad/server";
 import { isKnownLifiSwapRouter } from "@/lib/swap/lifi";
 import {
+  isGenuineSettler,
+  isKnownZeroxRouter,
+  zeroxCall,
+} from "@/lib/swap/zerox";
+import {
   PEACH_CHAIN_ID,
   PEACH_FACTORY,
   PEACH_QUOTE_TOKEN,
@@ -1180,6 +1185,7 @@ function spenderReasons(
     isKnownSwapRouter(chainId, spender) ||
     isKnownFlyTradeRouter(chainId, spender) ||
     isKnownLifiSwapRouter(chainId, spender) ||
+    isKnownZeroxRouter(chainId, spender) ||
     isSynthraRouter(chainId, spender) ||
     isKnownElysiumLaunchRouter(chainId, spender)
   )
@@ -2180,6 +2186,9 @@ export const AUDITORS: Record<IntentKind, Auditor> = {
     if (chainId === undefined)
       reasons.push("no chain to check the swap router against");
     else if (
+      /* 0x is checked from its calldata in auditPlan, against the Settler
+         registry: a native sale calls the Settler, whose address changes. */
+      str(s.venue) !== "0x" &&
       !isKnownSwapRouter(chainId, str(s.to)) &&
       !isKnownFlyTradeRouter(chainId, str(s.to)) &&
       !(str(s.venue) === "synthra" && isSynthraRouter(chainId, str(s.to))) &&
@@ -3456,6 +3465,34 @@ export const ALL_INTENT_KINDS = Object.keys(AUDITORS) as IntentKind[];
  * is not worth pricing either — this keeps a rejected plan from spending an
  * upstream price call per leg.
  */
+/** The 0x calldata must be the swap the card describes, run by a listed Settler. */
+async function zeroxStepProblem(
+  s: PlanStep,
+  chainId: number | undefined,
+): Promise<string | null> {
+  if (chainId === undefined) return "no chain to check the 0x swap against";
+  let amountUnits: bigint;
+  let minOutUnits: bigint;
+  try {
+    amountUnits = ethers.parseUnits(str(s.amountIn), num(s.decimalsIn) ?? -1);
+    minOutUnits = ethers.parseUnits(str(s.amountOutMin), num(s.decimalsOut) ?? -1);
+  } catch {
+    return "the 0x swap's amounts are malformed";
+  }
+  const call = zeroxCall({
+    to: str(s.to),
+    data: str(s.data),
+    tokenIn: str(s.tokenIn),
+    tokenOut: str(s.tokenOut),
+    amountUnits,
+    minOutUnits,
+  });
+  if ("problem" in call) return `0x: ${call.problem}`;
+  return (await isGenuineSettler(chainId, call.settler))
+    ? null
+    : "0x: the contract it would run is not in 0x's Settler registry";
+}
+
 export async function auditPlan(opts: {
   plan: PlanStep[];
   chainId: number | undefined;
@@ -3553,6 +3590,14 @@ export async function auditPlan(opts: {
     }
 
     const shape = rule(step, chainId, limits);
+    if (
+      shape.reasons.length === 0 &&
+      kind === "aggregatorSwap" &&
+      str(step.venue) === "0x"
+    ) {
+      const problem = await zeroxStepProblem(step, chainId);
+      if (problem) shape.reasons.push(problem);
+    }
     if (
       shape.reasons.length === 0 &&
       kind === "aggregatorSwap" &&

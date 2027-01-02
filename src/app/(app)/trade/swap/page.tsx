@@ -51,6 +51,7 @@ import {
 import { getFlyTradeExecution, hasFlyTrade } from "@/lib/swap/flytrade";
 import { getSynthraExecution } from "@/lib/swap/synthra";
 import { getLifiSwapExecution, hasLifiSwap } from "@/lib/swap/lifi";
+import { getZeroxSwapExecution, hasZeroxSwap } from "@/lib/swap/zerox";
 import { getPeachTradeExecution } from "@/lib/peach/route";
 import { getElysiumTradeExecution } from "@/lib/elysium/route";
 import { getSynthraLaunchpadTradeExecution } from "@/lib/synthraLaunchpad/route";
@@ -459,6 +460,7 @@ export default function SwapPage() {
       | "kyberswap"
       | "fly"
       | "lifi"
+      | "0x"
       | "peach"
       | "elysium"
       | "synthra"
@@ -609,6 +611,7 @@ export default function SwapPage() {
           | "kyberswap"
           | "fly"
           | "lifi"
+          | "0x"
           | "peach"
           | "elysium"
           | "synthra"
@@ -656,7 +659,7 @@ export default function SwapPage() {
             address,
             slippageBps,
           };
-          const [kyber, fly, lifi, peach, elysium, synthra, synthraLaunchpad] =
+          const [kyber, fly, lifi, peach, elysium, synthra, synthraLaunchpad, zerox] =
             await Promise.all([
               hasKyberSwap(swapChainId)
                 ? getKyberSwapExecution(request)
@@ -679,6 +682,9 @@ export default function SwapPage() {
                 decimalsOut: kyberBuy.decimals,
               }),
               getSynthraLaunchpadTradeExecution(request),
+              hasZeroxSwap(swapChainId)
+                ? getZeroxSwapExecution(request)
+                : Promise.resolve(null),
             ]);
           const sources: Array<{
             exec: Awaited<ReturnType<typeof getKyberSwapExecution>>;
@@ -686,6 +692,7 @@ export default function SwapPage() {
               | "kyberswap"
               | "fly"
               | "lifi"
+              | "0x"
               | "peach"
               | "elysium"
               | "synthra"
@@ -698,6 +705,7 @@ export default function SwapPage() {
             { exec: elysium, venue: "elysium" as const },
             { exec: synthra, venue: "synthra" as const },
             { exec: synthraLaunchpad, venue: "synthra-launchpad" as const },
+            { exec: zerox, venue: "0x" as const },
           ];
           const candidates = sources.filter(
             (
@@ -710,6 +718,7 @@ export default function SwapPage() {
                 | "kyberswap"
                 | "fly"
                 | "lifi"
+                | "0x"
                 | "peach"
                 | "elysium"
                 | "synthra"
@@ -736,6 +745,8 @@ export default function SwapPage() {
           synthraMinimumOut =
             best?.venue === "synthra"
               ? synthra?.minimumOut
+              : best?.venue === "0x"
+                ? zerox?.minimumOut
               : best?.venue === "synthra-launchpad"
                 ? synthraLaunchpad?.minimumOut
                 : undefined;
@@ -846,7 +857,10 @@ export default function SwapPage() {
     Number(balanceIn) < parseFloat(amountIn || "0");
 
   const minOut = useMemo(() => {
-    if (kyberRoute?.venue === "synthra" && kyberRoute.minimumOut) {
+    if (
+      (kyberRoute?.venue === "synthra" || kyberRoute?.venue === "0x") &&
+      kyberRoute.minimumOut
+    ) {
       return ethers.formatUnits(kyberRoute.minimumOut, kyberRoute.buyDec);
     }
     if (!amountOut || !buy) return "";
@@ -1394,6 +1408,8 @@ export default function SwapPage() {
                       ? "Synthra LaunchPad"
                       : kyberRoute.venue === "peach"
                         ? "Peach"
+                        : kyberRoute.venue === "0x"
+                          ? "0x"
                         : kyberRoute.venue === "fly"
                           ? "Fly.trade"
                           : kyberRoute.venue === "lifi"
