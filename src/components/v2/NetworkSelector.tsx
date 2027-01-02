@@ -63,6 +63,7 @@ const NETWORK_DISPLAY_ORDER: Record<number, number> = {
   46630: 20,
   56: 30,
   97: 30,
+  57073: 35,
   8453: 40,
   84532: 40,
 };

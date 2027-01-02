@@ -148,9 +148,10 @@ export function arcPointsLine(lending: ArcLending | null): string {
  */
 export const PRODUCT_STATE: readonly string[] = [
   "Kaleido is a multichain DeFi app. Products: token swaps; bridging between chains; a peer-to-peer lending book (lenders post an amount, a rate and a term; borrowers take them against collateral); concentrated-liquidity pools (V3-style positions with a price range and a fee tier); the kfUSD stablecoin (minted against USDC, USDT or USDe; lock it into kafUSD to earn the protocol's fees); KLD staking into a vault for stKLD; limit orders; and a points program.",
-  "Network inventory: Kaleido is live on 4 mainnets — Arc, Elysium, BNB Smart Chain and Robinhood Chain — plus 6 deployed testnets — Arc, Sepolia, Base Sepolia, BNB Smart Chain, Robinhood Chain and Elysium. Other networks may be balance-reading only. If asked how many chains are live, answer from this inventory and do not call a lending or portfolio tool.",
+  "Network inventory: Kaleido is live on 5 mainnets — Arc, Elysium, BNB Smart Chain, Robinhood Chain and Ink — plus 6 deployed testnets — Arc, Sepolia, Base Sepolia, BNB Smart Chain, Robinhood Chain and Elysium. Other networks may be balance-reading only. If asked how many chains are live, answer from this inventory and do not call a lending or portfolio tool.",
   arcMainnetLine(ARC_LENDING),
   bscMainnetLine(),
+  "Ink mainnet offers swaps through vetted aggregator routes, and bridging, including native USDC to and from Arc, Base and Ethereum through Circle CCTP. ETH pays gas. Kaleido has no lending, liquidity pools, limit orders, kfUSD or KLD staking on Ink, and Ink swaps do not earn points.",
   launchpadSummaryLine(),
   "KLD, Kaleido's own token, has NOT launched. There is no mainnet KLD, no market and no price; it cannot be bought, sold or bridged anywhere yet. The token event is planned for the end of September 2026, with an exchange listing after that. Today 'KLD' exists only as a testnet token (from the faucet) for practising staking and pools. If someone asks to buy, sell, price or hold KLD on a mainnet, say plainly that it has not launched, and offer the testnet or the points program instead. Never quote a KLD price.",
   arcPointsLine(ARC_LENDING),
@@ -191,7 +192,7 @@ export const GLOSSARY: readonly string[] = [
  * offered to 'keep it on testnet to practise lending / mint kfUSD / stake KLD',
  * which the UI deliberately hides. This forbids that.
  */
-export const MAINNET_DIRECTIVE = `MAINNET MODE (testnets are hidden by default): do NOT mention the testnets, the faucet, or practising on one, and never suggest moving funds to a testnet. Use the selected mainnet's deployed contracts and registered assets to decide which actions are available. Arc, Elysium, Robinhood and BNB Smart Chain differ. Do not suggest kfUSD mint/redeem or KLD staking on mainnet. Reference mainnet activity only. Answer plainly only if the user explicitly asks about a testnet; otherwise never raise one.`;
+export const MAINNET_DIRECTIVE = `MAINNET MODE (testnets are hidden by default): do NOT mention the testnets, the faucet, or practising on one, and never suggest moving funds to a testnet. Use the selected mainnet's deployed contracts and registered assets to decide which actions are available. Arc, Elysium, Robinhood, BNB Smart Chain and Ink differ. Do not suggest kfUSD mint/redeem or KLD staking on mainnet. Reference mainnet activity only. Answer plainly only if the user explicitly asks about a testnet; otherwise never raise one.`;
 
 export function normalizerAddendum(opts: {
   chainId?: number;

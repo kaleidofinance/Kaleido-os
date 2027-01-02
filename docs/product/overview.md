@@ -62,6 +62,13 @@ ether, so a protocol with a hardcoded wrapped-native address or a hardcoded feed
 would need a fork to run there. Ours needs a different row in a registry.
 [Architecture](./architecture.md) covers how that is arranged.
 
+## Ink
+
+On Ink (chain 57073, gas in ETH) Kaleido offers swaps and bridging. Swaps are
+filled through KyberSwap or LI.FI, and USDC can move between Ink and Arc, Base or
+Ethereum through Circle CCTP. Lending, liquidity pools, limit orders, kfUSD and
+staking are not available there.
+
 ## Where to go next
 
 If you have never used it, [your first ten minutes](./getting-started.md) walks

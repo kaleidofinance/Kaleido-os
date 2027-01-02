@@ -54,6 +54,7 @@ check("Robinhood uses the allow-listed KyberSwap router", kyberSwapRouter(ROBINH
 check("hasKyberSwap is true for Robinhood", hasKyberSwap(ROBINHOOD) === true);
 check("Elysium has a KyberSwap slug", kyberSwapChainSlug(ELYSIUM) === "elysium");
 check("Elysium uses the allow-listed KyberSwap router", kyberSwapRouter(ELYSIUM) === ARC_ROUTER);
+check("Ink uses the allow-listed KyberSwap router", kyberSwapChainSlug(57073) === "ink" && kyberSwapRouter(57073) === ARC_ROUTER);
 check("hasKyberSwap is true for Elysium", hasKyberSwap(ELYSIUM) === true);
 
 console.log("\n— router whitelist —");

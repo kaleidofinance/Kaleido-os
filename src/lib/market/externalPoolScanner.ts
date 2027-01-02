@@ -18,6 +18,7 @@ const KYBER_SLUGS: Record<number, string> = {
   4663: "robinhood",
   56: "bsc",
   99901: "elysium",
+  57073: "ink",
 };
 
 function isPositiveInteger(value: string): boolean {

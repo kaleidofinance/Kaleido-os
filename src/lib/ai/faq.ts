@@ -391,13 +391,13 @@ export const FAQ_TOPICS: FaqTopic[] = [
       "best network",
     ],
     answer:
-      "Kaleido is live on 4 mainnets: Arc, Elysium, BNB Smart Chain and Robinhood Chain. It also has 6 deployed testnets: Arc, Sepolia, Base Sepolia, BNB Smart Chain, Robinhood Chain and Elysium. Other networks may be balance-reading only; product availability depends on the selected chain's deployment and assets.",
+      "Kaleido is live on 5 mainnets: Arc, Elysium, BNB Smart Chain, Robinhood Chain and Ink. Ink offers swaps and bridging. It also has 6 deployed testnets: Arc, Sepolia, Base Sepolia, BNB Smart Chain, Robinhood Chain and Elysium. Other networks may be balance-reading only; product availability depends on the selected chain's deployment and assets.",
     cards: [
       {
         kind: "stats",
         title: "Networks",
         rows: [
-          { label: "Mainnets", value: "4 live" },
+          { label: "Mainnets", value: "5 live" },
           { label: "Testnets", value: "6 deployed" },
           { label: "Other networks", value: "balances only" },
         ],
@@ -568,7 +568,7 @@ export const FAQ_TOPICS: FaqTopic[] = [
       "the catch",
     ],
     answer:
-      "Check the network switcher: Arc, Elysium, Robinhood Chain and BNB Smart Chain are live mainnets where transactions use real funds. The testnet toggle opens practice networks (Sepolia, Base Sepolia, BNB Smart Chain Testnet, Robinhood Chain Testnet, Arc Testnet and Elysium Testnet) with test tokens. Each position stays on the chain where it was opened. KLD has not launched on mainnet.",
+      "Check the network switcher: Arc, Elysium, Robinhood Chain, BNB Smart Chain and Ink are live mainnets where transactions use real funds. The testnet toggle opens practice networks (Sepolia, Base Sepolia, BNB Smart Chain Testnet, Robinhood Chain Testnet, Arc Testnet and Elysium Testnet) with test tokens. Each position stays on the chain where it was opened. KLD has not launched on mainnet.",
   },
   {
     /*

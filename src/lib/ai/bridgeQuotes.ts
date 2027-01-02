@@ -97,6 +97,8 @@ const CHAIN_ALIASES: Record<string, number> = {
   hyperevm: 999,
   "hyper evm": 999,
   "hyperliquid evm": 999,
+  inkchain: 57073,
+  "ink mainnet": 57073,
   zero: 33002,
   "zero chain": 33002,
   zerointerop: 33002,
@@ -110,8 +112,10 @@ const CHAIN_ALIASES: Record<string, number> = {
  * 99901. The zero address (native) and each ERC20's contract return 200 with a
  * `relaydepository` route for all eight Kalos assets (HYPE, USDC, KNTQ, WHYPE,
  * kHYPE, USD₮0, UBTC, UETH) in both directions.
+ * Ink (57073) carries both native USDC and bridged USDC.e, and lists USDT0 under
+ * its tugrik spelling, so it is asked by contract too.
  */
-const ADDRESS_QUOTED_CHAINS: ReadonlySet<number> = new Set([999, 99901]);
+const ADDRESS_QUOTED_CHAINS: ReadonlySet<number> = new Set([999, 99901, 57073]);
 
 /** The zero address — LI.FI's and Relay's spelling of a chain's native asset. */
 const PROVIDER_NATIVE = "0x0000000000000000000000000000000000000000";

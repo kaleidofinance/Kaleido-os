@@ -240,6 +240,13 @@ const LIFI_ELYSIUM_ROUTER = "0x24E6dA91AA4A8FEe2447F542c92E006243bd6Dc5";
  */
 const LIFI_HYPEREVM_ROUTER = "0x0a0758d937d1059c356D4714e57F5df0239bce1A";
 
+/**
+ * LI.FI's diamond on Ink (57073), from LI.FI's own chain registry. Checked
+ * 2027-01-02: 23 facets on chain, and named as both `transactionRequest.to` and
+ * `estimate.approvalAddress` on live Ink-source quotes.
+ */
+const LIFI_INK_ROUTER = "0x864b314D4C5a0399368609581d3E8933a63b9232";
+
 /** Every router LI.FI names as a spender/target across our corridors. */
 const KNOWN_BRIDGE_SPENDERS = [
   LIFI_DIAMOND,
@@ -248,6 +255,7 @@ const KNOWN_BRIDGE_SPENDERS = [
   LIFI_ABSTRACT_ROUTER,
   LIFI_ELYSIUM_ROUTER,
   LIFI_HYPEREVM_ROUTER,
+  LIFI_INK_ROUTER,
 ];
 
 /**

@@ -305,6 +305,30 @@ export const CHAINS: ChainMeta[] = [
     tradable: true,
   },
 
+  // ---- Ink (Kraken's OP Stack L2) ----
+  {
+    id: 57073,
+    name: "Ink",
+    shortName: "Ink",
+    network: "mainnet",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    /* All four answered chainId 0xdef1 on 2027-01-02. publicnode leads because it
+       serves a 50,000-block eth_getLogs; Ink's own node refuses 9,999. */
+    rpcUrls: [
+      "https://ink-rpc.publicnode.com",
+      "https://ink.gateway.tenderly.co",
+      "https://rpc-gel.inkonchain.com",
+      "https://57073.rpc.thirdweb.com",
+    ],
+    blockExplorer: {
+      name: "Ink Explorer",
+      url: "https://explorer.inkonchain.com",
+    },
+    iconId: "ink",
+    color: "#7132f5",
+    tradable: true,
+  },
+
   // ---- Ethereum ----
   {
     id: 1,

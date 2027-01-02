@@ -28,7 +28,7 @@ async function main() {
     }
   }
 
-  for (const chainId of [5042, 4663, 56, 8453, 99901]) {
+  for (const chainId of [5042, 4663, 56, 8453, 99901, 57073]) {
     const snapshot = await readExternalPools(chainId, async () => {
       throw Error("registry must not call a provider");
     });
@@ -44,8 +44,8 @@ async function main() {
   assert.equal(elysium?.pools.length, 5);
   assert.equal(elysium?.pools[0]?.metricsSource, "GeckoTerminal");
   const status = externalPoolRegistryStatus(Date.parse("2026-11-27T00:00:00.000Z"));
-  assert.deepEqual(status.scanChainIds, [5042, 4663, 56, 8453, 99901]);
-  assert.deepEqual(status.inventoryChainIds.sort((a, b) => a - b), [56, 4663, 5042, 8453, 99901]);
+  assert.deepEqual(status.scanChainIds, [5042, 4663, 56, 8453, 99901, 57073]);
+  assert.deepEqual(status.inventoryChainIds.sort((a, b) => a - b), [56, 4663, 5042, 8453, 57073, 99901]);
   assert.equal(status.refreshDue, true);
   console.log("External pool registry checks passed for all approved scan targets");
 }

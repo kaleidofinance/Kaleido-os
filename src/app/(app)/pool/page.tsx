@@ -103,7 +103,7 @@ export default function PoolsPage() {
   const [view, setView] = useState<"all" | "kaleido" | "external">("all");
   const [venue, setVenue] = useState("");
   const externalQuery = useQuery<ExternalPoolSnapshot[]>({
-    queryKey: ["external-pools", 5042, 4663, 56, 99901],
+    queryKey: ["external-pools", 5042, 4663, 56, 99901, 57073],
     queryFn: async () => {
       const response = await fetch("/api/pools/external", {
         cache: "no-store",

@@ -12,6 +12,9 @@ function ok(name: string, value: boolean, detail = "") {
 
 ok("BSC has a LI.FI same-chain route", hasLifiSwap(56));
 ok("Elysium mainnet has a LI.FI same-chain route", hasLifiSwap(99901));
+ok("Ink has a LI.FI same-chain route", hasLifiSwap(57073));
+ok("the Ink router is pinned", isKnownLifiSwapRouter(57073, "0x864b314D4C5a0399368609581d3E8933a63b9232"));
+ok("the Ink router is refused on BSC", !isKnownLifiSwapRouter(56, "0x864b314D4C5a0399368609581d3E8933a63b9232"));
 ok("Elysium testnet remains fail-closed", !hasLifiSwap(99801));
 ok("the reviewed router is pinned", isKnownLifiSwapRouter(56, ROUTER));
 ok(

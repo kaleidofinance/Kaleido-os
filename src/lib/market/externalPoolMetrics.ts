@@ -18,6 +18,7 @@ export const GECKO_NETWORK_SLUGS: Record<number, string> = {
   4663: "robinhood-chain",
   56: "bsc",
   99901: "elysium",
+  57073: "ink",
 };
 
 function numberOrNull(value: unknown): number | null {
