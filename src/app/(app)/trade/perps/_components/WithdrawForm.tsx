@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchFunding, type Outcome, type useAtlasTrading } from "@/hooks/atlas/useAtlasTrading";
+import { priceWithdrawal, useFundingNotice, type Outcome, type useAtlasTrading } from "@/hooks/atlas/useAtlasTrading";
 import {
   FUNDING_ASSETS,
   MIN_MOVE,
   assetKey,
-  checkWithdrawal,
   findAsset,
   type FundingRequest,
   type Withdrawal,
@@ -37,7 +36,8 @@ export default function WithdrawForm({
   });
 
   const n = Number(amount);
-  const usdt = n >= MIN_MOVE && n <= free ? n.toFixed(2) : null;
+  const paused = useFundingNotice(address);
+  const usdt = !paused && n >= MIN_MOVE && n <= free ? n.toFixed(2) : null;
   const key = address && usdt ? `${address}:${to}:${usdt}` : "";
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export default function WithdrawForm({
     const timer = setTimeout(async () => {
       const ask: FundingRequest = { direction: "out", user: address, asset: findAsset(to)!, usdt };
       try {
-        const value = checkWithdrawal(ask, await fetchFunding(ask));
+        const value = await priceWithdrawal(ask);
         if (!stop) setQuote({ key, value, error: null });
       } catch (e) {
         if (!stop) setQuote({ key, value: null, error: (e as Error).message });
@@ -60,7 +60,9 @@ export default function WithdrawForm({
 
   const current = key && quote.key === key ? quote : null;
   const w = current?.value;
-  const problem = !enabled
+  const problem = paused
+    ? paused
+    : !enabled
     ? "Open a position once to turn on this account, then you can withdraw."
     : amount && n > free
       ? `You can withdraw up to ${free.toFixed(2)} USDT.`

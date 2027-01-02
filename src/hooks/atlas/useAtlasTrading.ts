@@ -19,8 +19,6 @@ import { enableStatements, type TermsToAccept } from "@/lib/atlas/enable";
 import {
   MIN_MOVE,
   RELAY_API,
-  quoteBody,
-  RELAY_DEPOSITORY,
   assetKey,
   checkTopUp,
   checkWithdrawal,
@@ -31,10 +29,11 @@ import {
   type TopUp,
   type Withdrawal,
 } from "@/lib/atlas/funding";
+import { lzDeposit, lzStatus, lzTopUp, lzTransferOut, lzWithdrawal, type LzQuote } from "@/lib/atlas/layerzero";
 import { KALEIDO_PERP_FEE_BPS, KALEIDO_PERP_FEE_CAP_BPS } from "@/lib/atlas/config";
 import { sendPerpsNotification } from "@/lib/notifications/emit";
 import { sendCommand, sendEnable } from "@/lib/atlas/send";
-import { buildAdvanced, buildReadPermit, buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
+import { atlasSignature, buildAdvanced, buildReadPermit, buildTransaction, nextTimestampNonce, signAtlas } from "@/lib/atlas/signing";
 import {
   cancelWaiting,
   closeOrder,
@@ -79,12 +78,16 @@ const ERC20 = [
 ];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const TAKES_TOO_LONG_MS = 3 * 60_000;
-/** A payment Relay never saw after this long was never made. */
+/** A payment that was never seen after this long was never made. */
 const FORGET_MS = 30 * 60_000;
 
 /** Money between the wallet and ATLAS that hasn't landed yet. Kept across page loads. */
 export interface Move {
+  /** Missing on moves saved before LayerZero was added, which were all Relay's. */
+  via?: "layerzero" | "relay";
   requestId: string;
+  /** The payment's transaction, which LayerZero needs to find some of them. */
+  tx?: string;
   direction: "in" | "out";
   usdt: string;
   label: string;
@@ -111,32 +114,62 @@ function savedNote(wallet: string): ExitNote | null {
 const omsNonce = async (wallet: string) =>
   (await atlas.call("atlas.getOmsNonce", { signerAddress: wallet.toLowerCase() })).gaplessNonce;
 
-export async function fetchFunding(r: FundingRequest): Promise<unknown> {
-  const res = await fetch("/api/atlas/relay/quote", {
+async function funding<T>(body: Record<string, unknown>): Promise<T> {
+  const res = await fetch("/api/atlas/funding", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...r, asset: assetKey(r.asset) }),
+    body: JSON.stringify(body),
   });
-  const body = await res.json().catch(() => null);
-  if (!res.ok || !body) throw new Error(body?.error ?? "Relay didn't answer. Try again.");
-  if (!body.keyless) return body;
-  /* No key on our server, so ask from here; see app/api/atlas/relay/quote. */
-  const direct = await fetch(`${RELAY_API}/quote/v2`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(quoteBody(r)),
-    signal: AbortSignal.timeout(12_000),
-  }).catch(() => null);
-  if (direct?.status === 429) throw new Error("Too many price checks. Wait a minute and try again.");
-  const quote = await direct?.json().catch(() => null);
-  if (!direct || !quote) throw new Error("Relay didn't answer. Try again.");
-  if (!direct.ok) throw new Error("There's no route for this amount right now.");
-  return quote;
+  const answer = await res.json().catch(() => null);
+  if (!res.ok || !answer) throw new Error(answer?.error ?? "Moving money isn't answering. Try again.");
+  return answer as T;
+}
+type Priced = { via: "layerzero"; quotes: LzQuote[] } | { via: "relay"; quote: unknown };
+const priced = (r: FundingRequest, signingChainId?: number) =>
+  funding<Priced>({ direction: r.direction, user: r.user, usdt: r.usdt, asset: assetKey(r.asset), signingChainId });
+
+/** What a top-up costs now, checked against what was asked. */
+export async function priceTopUp(r: FundingRequest): Promise<TopUp> {
+  const a = await priced(r);
+  return a.via === "layerzero" ? lzTopUp(r, a.quotes) : checkTopUp(r, a.quote);
+}
+/** What a withdrawal pays now. `signingChainId` is the network the wallet will sign on. */
+export async function priceWithdrawal(r: FundingRequest, signingChainId?: number): Promise<Withdrawal> {
+  const a = await priced(r, signingChainId);
+  return a.via === "layerzero" ? lzWithdrawal(r, a.quotes) : checkWithdrawal(r, a.quote);
+}
+/** Null while the answer isn't known; then the sentence to show, or "" when money can move. */
+export function useFundingNotice(user: string | undefined): string | null {
+  const { data } = useQuery({
+    queryKey: ["atlas-funding", user?.toLowerCase()],
+    enabled: !!user,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const res = await fetch(`/api/atlas/funding?user=${user}`);
+      if (!res.ok) throw new Error("No answer");
+      return (await res.json()) as { open: boolean; notice?: string };
+    },
+  });
+  return data ? (data.open ? "" : (data.notice ?? "Top-ups and withdrawals are paused.")) : null;
 }
 
-async function readRelay(requestId: string): Promise<{ state: RelayStatus; seen: boolean } | null> {
+/** Builds the routes in turn and returns the first that passes our checks. */
+async function buildRoute<T>(user: string, routes: string[], check: (id: string, steps: unknown) => T): Promise<T> {
+  let why: unknown = new Error("The price expired. Try again.");
+  for (const id of routes.slice(0, 4)) {
+    try {
+      return check(id, await funding({ action: "steps", user, id }));
+    } catch (e) {
+      why = e;
+    }
+  }
+  throw why;
+}
+
+async function readMove(user: string, m: Pick<Move, "via" | "requestId" | "tx">): Promise<{ state: RelayStatus; seen: boolean } | null> {
   try {
-    const res = await fetch(`${RELAY_API}/intents/status/v3?requestId=${requestId}`);
+    if (m.via === "layerzero") return lzStatus(await funding({ action: "status", user, id: m.requestId, tx: m.tx }));
+    const res = await fetch(`${RELAY_API}/intents/status/v3?requestId=${m.requestId}`);
     if (!res.ok) return null;
     const { status } = (await res.json()) as { status?: string };
     return { state: relayStatus(status), seen: status !== "waiting" };
@@ -229,7 +262,7 @@ export function useAtlasTrading() {
     if (!address || !move) return;
     let stop = false;
     const look = async () => {
-      const r = await readRelay(move.requestId);
+      const r = await readMove(address, move);
       if (stop || !r) return;
       if (r.state !== "moving" || (!r.seen && Date.now() - move.at > FORGET_MS)) {
         setMove(address, null);
@@ -464,7 +497,8 @@ export function useAtlasTrading() {
   };
 
   /** Pays from the wallet and waits until ATLAS shows the money. */
-  const topUp = async (wallet: string, before: Account, t: TopUp) => {
+  const topUp = async (wallet: string, before: Account, quoted: TopUp) => {
+    let t = quoted;
     const label = `${t.payText} ${t.asset.symbol} from ${t.asset.chain}`;
     const signer = await goTo(wallet, t.asset);
     const token = new ethers.Contract(t.asset.address, ERC20, signer);
@@ -474,20 +508,27 @@ export function useAtlasTrading() {
       throw new Error(`You need a little ${t.asset.gas} on ${t.asset.chain} for the network fee.`);
     if ((await token.balanceOf(wallet)) < t.pay)
       throw new Error(`There isn't enough ${t.asset.symbol} on ${t.asset.chain}.`);
-    const allowed: bigint = await token.allowance(wallet, RELAY_DEPOSITORY);
+    if (t.via === "layerzero") {
+      setStep("Preparing the payment…");
+      const ask: FundingRequest = { direction: "in", user: wallet, asset: t.asset, usdt: t.usdt };
+      t = await buildRoute(wallet, t.routes ?? [], (id, steps) => lzDeposit(ask, quoted, id, steps));
+    }
+    const service = t.via === "layerzero" ? "LayerZero" : "Relay";
+    const allowed: bigint = await token.allowance(wallet, t.to);
     if (allowed < t.pay) {
       /* USDT on Ethereum won't change an approval that isn't zero. */
       if (allowed > BigInt(0) && t.asset.chainId === 1 && t.asset.symbol === "USDT") {
         setStep("Reset the old USDT approval in your wallet");
-        await (await token.approve(RELAY_DEPOSITORY, 0)).wait();
+        await (await token.approve(t.to, 0)).wait();
       }
       setStep(`Allow ${t.payText} ${t.asset.symbol} in your wallet`);
-      const receipt = await (await token.approve(RELAY_DEPOSITORY, t.pay)).wait();
+      const receipt = await (await token.approve(t.to, t.pay)).wait();
       if (receipt?.status === 0) throw new Error("The approval failed. Nothing was sent.");
     }
     setStep(`Approve sending ${label} in your wallet`);
     const tx = await signerFor(wallet).signer.sendTransaction({ to: t.to, data: t.data, value: 0 });
-    setMove(wallet, { requestId: t.requestId, direction: "in", usdt: t.usdt, label, at: Date.now() });
+    const sent: Move = { via: t.via, requestId: t.requestId, tx: tx.hash, direction: "in", usdt: t.usdt, label, at: Date.now() };
+    setMove(wallet, sent);
     setStep(`Moving ${label}…`);
     try {
       await tx.wait();
@@ -505,10 +546,10 @@ export function useAtlasTrading() {
         setMove(wallet, null);
         return;
       }
-      const relay = await readRelay(t.requestId);
-      if (relay?.state === "failed") {
+      const seen = await readMove(wallet, sent);
+      if (seen?.state === "failed") {
         setMove(wallet, null);
-        throw new Error(`Relay couldn't deliver this and is returning your ${t.asset.symbol} to your wallet.`);
+        throw new Error(`${service} couldn't deliver this and is returning your ${t.asset.symbol} to your wallet.`);
       }
     }
     throw new Error("Your money is still on its way. It will show in your ATLAS balance when it lands, then you can open the position.");
@@ -572,9 +613,17 @@ export function useAtlasTrading() {
       /* A new user's wallet signs before any money moves. Only a plain wallet can,
          so nobody can pay into an ATLAS account they would be unable to open. */
       let enable: (() => Promise<void>) | null = null;
+      let justOpened = false;
       if (needsEnabling(a)) {
         if (!o.terms) throw new Error("Accept ATLAS's terms first.");
         enable = await signEnable(wallet, a, o.terms);
+        /* LayerZero only pays into an account its owner has already opened. */
+        if (p.shortfall > 0 && o.quoted?.topUp.via === "layerzero") {
+          await enable();
+          a = await loadAccount(wallet);
+          enable = null;
+          justOpened = true;
+        }
       }
 
       let moved = "";
@@ -583,9 +632,10 @@ export function useAtlasTrading() {
         const usdt = Math.max(p.shortfall, MIN_MOVE).toFixed(2);
         if (Number(usdt) > Math.max(shown.shortfall, MIN_MOVE) * 1.02 + 0.05)
           throw new Error("The amount needed from your wallet changed. Check it and try again.");
-        const kept = o.quoted && o.quoted.topUp.usdt === usdt && Date.now() - o.quoted.at < 25_000;
+        /* A price taken before the account existed can't be used for one that does. */
+        const kept = !justOpened && o.quoted && o.quoted.topUp.usdt === usdt && Date.now() - o.quoted.at < 25_000;
         const ask: FundingRequest = { direction: "in", user: wallet, asset: o.fund, usdt };
-        await topUp(wallet, a, kept ? o.quoted!.topUp : checkTopUp(ask, await fetchFunding(ask)));
+        await topUp(wallet, a, kept ? o.quoted!.topUp : await priceTopUp(ask));
         moved = ` Your ${usdt} USDT is safe in your ATLAS balance.`;
       }
       try {
@@ -793,12 +843,27 @@ export function useAtlasTrading() {
       if (!a.owner) throw new Error("This ATLAS account is controlled by another wallet.");
       if (Number(shown.usdt) > a.free) throw new Error(`You can withdraw up to ${a.freeText} USDT.`);
       const ask: FundingRequest = { direction: "out", user: wallet, asset: shown.asset, usdt: shown.usdt };
-      const w = checkWithdrawal(ask, await fetchFunding(ask));
+      const { signer, chainId: signingChainId } = signerFor(wallet);
+      const w = await priceWithdrawal(ask, signingChainId);
       if (Number(w.receiveText) < Number(shown.receiveText) * 0.995 - 0.02)
         throw new Error("The amount you'd receive changed. Check it and try again.");
       const label = `${w.receiveText} ${w.asset.symbol} to ${w.asset.chain}`;
-      const m: Move = { requestId: w.requestId, direction: "out", usdt: w.usdt, label, at: Date.now() };
-      await command(
+      const m: Move = { via: w.via, requestId: w.requestId, direction: "out", usdt: w.usdt, label, at: Date.now() };
+      if (w.via === "layerzero") {
+        setStep("Preparing the withdrawal…");
+        const nowSeconds = Math.floor((await atlas.call("atlas.getTime", {})) / 1000);
+        const built = await buildRoute(wallet, w.routes ?? [], (id, steps) => ({ id, ...lzTransferOut(ask, id, steps, { signingChainId, nowSeconds }) }));
+        m.requestId = built.id;
+        setStep(`Approve withdrawing ${w.usdt} USDT in your wallet`);
+        const { domain, types, value } = built.unsigned.typed;
+        const raw = await signer.signTypedData({ ...domain, salt: ethers.getBytes(domain.salt) }, types, value);
+        const signature = ethers.hexlify(atlasSignature(raw, built.unsigned.digest, wallet));
+        /* Saved first: once it is handed over, a lost answer doesn't mean it wasn't sent. */
+        setMove(wallet, m);
+        setStep("Sending the withdrawal…");
+        await funding({ action: "submit", user: wallet, id: built.id, signature });
+        used.current[`${wallet.toLowerCase()}:owner`] = built.nonce;
+      } else await command(
         wallet,
         a,
         "owner",
@@ -808,14 +873,14 @@ export function useAtlasTrading() {
       setMove(wallet, m);
       setStep(`Sending ${label}…`);
       for (let i = 0; i < 30; i++) {
-        const relay = await readRelay(w.requestId);
+        const relay = await readMove(wallet, m);
         if (relay?.state === "done") {
           setMove(wallet, null);
           return `About ${label} is in your wallet.`;
         }
         if (relay?.state === "failed") {
           setMove(wallet, null);
-          throw new Error("Relay couldn't pay this out and is returning it to your ATLAS balance.");
+          throw new Error(`${w.via === "layerzero" ? "LayerZero" : "Relay"} couldn't pay this out and is returning it to your ATLAS balance.`);
         }
         await sleep(2_000);
       }

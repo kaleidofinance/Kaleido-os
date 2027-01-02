@@ -73,7 +73,7 @@ async function crossAsset() {
     console.log("\n— cross-asset quote (toAsset) —");
     const q = await getBridgeQuote({ fromChain: "BSC", toChain: "Arc", asset: "BNB", amount: "0.02", toAsset: "usdc" });
     const lifiCall = calls.find((c) => c.includes("li.quest")) ?? "";
-    ok("quoted by LI.FI, never Relay", !!lifiCall && !calls.some((c) => c.includes("relay")), calls.join(" | "));
+    ok("quoted by LI.FI, never Relay", !!lifiCall && !calls.some((c) => c.includes("relay.link")), calls.join(" | "));
     ok("LI.FI is asked for BNB in, USDC out", lifiCall.includes("fromToken=BNB") && lifiCall.includes("toToken=USDC"), lifiCall);
     ok(
       "the quote carries the expected and minimum received",
@@ -84,14 +84,14 @@ async function crossAsset() {
     calls.length = 0;
     const same = await getBridgeQuote({ fromChain: "BSC", toChain: "Arc", asset: "BNB", amount: "0.02" });
     ok(
-      "a same-token quote is unchanged: Relay first, no received-token fields",
-      !("error" in same) && same.provider === "RELAY" && same.toAsset === undefined && calls[0].includes("relay"),
+      "a same-token quote comes from LI.FI with Relay blocked, and no received-token fields",
+      !("error" in same) && same.provider === "LIFI" && same.toAsset === undefined && calls.length === 1 && calls[0].includes("denyBridges=relaydepository"),
       JSON.stringify(same),
     );
 
     calls.length = 0;
     const self = await getBridgeQuote({ fromChain: "BSC", toChain: "Arc", asset: "BNB", amount: "0.02", toAsset: "bnb" });
-    ok("toAsset equal to asset is a same-token quote", !("error" in self) && self.provider === "RELAY" && self.toAsset === undefined, JSON.stringify(self));
+    ok("toAsset equal to asset is a same-token quote", !("error" in self) && self.provider === "LIFI" && self.toAsset === undefined, JSON.stringify(self));
   } finally {
     globalThis.fetch = real;
   }
@@ -107,12 +107,8 @@ async function perChainDecimals() {
   };
   const sent: string[] = [];
   const real = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.includes("relay")) {
-      sent.push(String(JSON.parse(String(init?.body ?? "{}")).amount));
-      return new Response(JSON.stringify({ fees: { relayer: { amountUsd: "0.01" } }, details: { timeEstimate: 30 } }), { status: 200 });
-    }
     sent.push(new URL(url).searchParams.get("fromAmount") ?? "");
     return new Response(JSON.stringify({ estimate: { executionDuration: 60 } }), { status: 200 });
   }) as typeof fetch;

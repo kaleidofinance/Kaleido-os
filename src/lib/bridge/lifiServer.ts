@@ -21,6 +21,9 @@
  *   will not collect a fee even for a configured integrator.
  */
 
+/** LI.FI bridges nobody is sent through. Relay was exploited on 2027-01-01. */
+export const BLOCKED_BRIDGES = "relaydepository";
+
 /** Our LI.FI integrator string, defaulting to the registered "kaleido-routes". */
 export function lifiIntegrator(): string {
   return process.env.LIFI_INTEGRATOR || "kaleido-routes";

@@ -1,5 +1,5 @@
 /**
- * Cross-chain bridge quotes via Relay and LI.FI.
+ * Cross-chain bridge quotes via LI.FI and Circle CCTP.
  *
  * Ported from the legacy chatbot's bridgeService, which is being retired. The
  * API integration was worth keeping; several of its behaviours were not, and
@@ -32,13 +32,13 @@ import { formatUnits, parseUnits } from "ethers";
 import { CHAINS, type ChainMeta } from "@/constants/chains";
 import { resolveUserToken } from "@/constants/registry";
 import {
+  BLOCKED_BRIDGES,
   lifiMonetizationParams,
   lifiAuthHeaders,
 } from "@/lib/bridge/lifiServer";
 import { CCTP_ENABLED, isCctpCorridor } from "@/lib/bridge/cctp";
 import { resolveCctpFastFee } from "@/lib/bridge/cctpFast";
 
-const RELAY_API = "https://api.relay.link";
 const LIFI_API = "https://li.quest/v1";
 
 /**
@@ -57,7 +57,7 @@ const UNIFORM_DECIMALS: Record<string, number> = {
 };
 
 export interface BridgeQuote {
-  provider: "RELAY" | "LIFI" | "CCTP";
+  provider: "LIFI" | "CCTP";
   fromChain: string;
   toChain: string;
   fromChainId: number;
@@ -185,54 +185,6 @@ function toBaseUnits(amount: string, decimals: number): string | null {
   }
 }
 
-async function relayQuote(
-  from: ChainMeta,
-  to: ChainMeta,
-  asset: string,
-  amount: string,
-  units: string,
-  user: string,
-): Promise<BridgeQuote | null> {
-  const res = await fetch(`${RELAY_API}/quote`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      user,
-      originChainId: from.id,
-      destinationChainId: to.id,
-      originCurrency: providerTokenRef(from.id, asset),
-      destinationCurrency: providerTokenRef(to.id, asset),
-      amount: units,
-      tradeType: "EXACT_INPUT",
-    }),
-  });
-  if (!res.ok) return null;
-
-  const data = (await res.json()) as {
-    fees?: { relayer?: { amountUsd?: string } };
-    details?: { timeEstimate?: number };
-  };
-
-  const feeRaw = data.fees?.relayer?.amountUsd;
-  const eta = data.details?.timeEstimate;
-
-  return {
-    provider: "RELAY",
-    fromChain: from.name,
-    toChain: to.name,
-    fromChainId: from.id,
-    toChainId: to.id,
-    asset,
-    amount,
-    feeUsd:
-      feeRaw !== undefined && Number.isFinite(Number(feeRaw))
-        ? Number(feeRaw)
-        : null,
-    etaSeconds: typeof eta === "number" ? eta : null,
-    note: "Quote from Relay. Kaleido does not execute the bridge — the user completes it with the provider.",
-  };
-}
-
 async function lifiQuote(
   from: ChainMeta,
   to: ChainMeta,
@@ -250,6 +202,7 @@ async function lifiQuote(
     toToken: providerTokenRef(to.id, toAsset ?? asset),
     fromAmount: units,
     fromAddress: user,
+    denyBridges: BLOCKED_BRIDGES,
   });
   const res = await fetch(`${LIFI_API}/quote?${qs}`);
   if (!res.ok) return null;
@@ -312,8 +265,7 @@ function crossAssetOut(
 }
 
 /**
- * Best available bridge quote. Relay is tried first (it routes Abstract well),
- * LI.FI second as the broader aggregator. Returns an error object rather than
+ * Best available bridge quote, from LI.FI. Returns an error object rather than
  * throwing so one dead provider degrades the answer instead of the turn.
  */
 export async function getBridgeQuote(args: {
@@ -405,7 +357,7 @@ export async function getBridgeQuote(args: {
 
   /* Cross-asset (send BNB, receive USDC): LI.FI only. It is the provider the
      bridge action executes a cross-asset bridge through (resolveBridgeRoute
-     routes it via LI.FI, never CCTP or a portal), so quoting Relay here would
+     routes it via LI.FI, never CCTP or a portal), so quoting another would
      preview a different provider's price than the plan will sign — the same
      reason CCTP is quoted first above for a USDC corridor. */
   if (crossAsset) {
@@ -418,13 +370,6 @@ export async function getBridgeQuote(args: {
     return {
       error: `No route found to swap ${args.amount} ${asset} on ${from.name} into ${toAsset} on ${to.name}. Say so plainly rather than estimating.`,
     };
-  }
-
-  try {
-    const relay = await relayQuote(from, to, asset, args.amount, units, user);
-    if (relay) return relay;
-  } catch {
-    // fall through to LI.FI
   }
 
   try {
@@ -545,7 +490,7 @@ export async function getBridgeExecution(args: {
          still has a Polymer route, so denying it costs availability nowhere
          measured. */
       order: "FASTEST",
-      denyBridges: "lifiIntents",
+      denyBridges: `lifiIntents,${BLOCKED_BRIDGES}`,
     };
 
     /* The integrator fee is authorised by an API key that is a server secret,

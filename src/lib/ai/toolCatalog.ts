@@ -1096,7 +1096,7 @@ export const TOOL_CATALOG: ToolSpec[] = [
     name: "getBridgeRoute",
     kind: "read",
     description:
-      "Cost and time to bridge an asset between two chains, quoted from Relay and LI.FI. Use when the user's funds are on the wrong chain for what they want to do, or to preview a bridge before running one. Kaleido executes bridges itself with the bridge tool — native currency, tokens, a source on another chain, and a different token delivered on arrival (toAsset); only when the bridge tool refuses a corridor, report this quote and say the user completes it with the provider. If fee or time come back null they are genuinely unknown; say so rather than estimating.",
+      "Cost and time to bridge an asset between two chains, quoted from LI.FI. Use when the user's funds are on the wrong chain for what they want to do, or to preview a bridge before running one. Kaleido executes bridges itself with the bridge tool — native currency, tokens, a source on another chain, and a different token delivered on arrival (toAsset); only when the bridge tool refuses a corridor, report this quote and say the user completes it with the provider. If fee or time come back null they are genuinely unknown; say so rather than estimating.",
     parameters: {
       type: "object",
       additionalProperties: false,

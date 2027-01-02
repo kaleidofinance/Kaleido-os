@@ -10,7 +10,7 @@ import { ethers6Adapter } from "thirdweb/adapters/ethers6";
 import { privateKeyToAccount } from "thirdweb/wallets";
 import type { AccountState, KeyList, Order, SymbolInfo } from "./api.generated";
 import { atlasClient } from "./client";
-import { cancelAllOrders, cancelOrder, placeOrder } from "./commands";
+import { cancelAllOrders, cancelOrder, placeOrder, transfer } from "./commands";
 import { ATLAS_MAINNET, KALEIDO_BUILDER_ID } from "./config";
 import { enableStatements, loadTerms } from "./enable";
 import {
@@ -23,7 +23,20 @@ import {
   relayStatus,
   type FundingRequest,
 } from "./funding";
+import { FUNDING_PAUSED, fundingRoute } from "./fundingRoute";
 import { perpAlerts, perpRows } from "./holdings";
+import {
+  LZ_ATLAS_ACCOUNT,
+  LZ_SOLVER,
+  lzDeposit,
+  lzQuoteBody,
+  lzQuotes,
+  lzStatus,
+  lzTopUp,
+  lzTransferOut,
+  lzWithdrawal,
+  payFor,
+} from "./layerzero";
 import type { PerpMarket } from "./marketData";
 import { sendCommand, sendEnable } from "./send";
 import { buildTransaction, nextTimestampNonce, signAtlas } from "./signing";
@@ -306,6 +319,115 @@ function money() {
   check("only known words end a transfer", relayStatus("success") === "done" && relayStatus("refund") === "failed" && relayStatus("new-word") === "moving");
 }
 
+const LZ_DEPOSIT = new ethers.Interface(["function deposit((bytes32,uint32,bytes32,address),address,uint256)"]);
+/** A real payment on Base, 0x651f15822b0293b64d6a01f83850b83ffaf203348efddb26a46922df1dd2a261. */
+const REAL_DEPOSIT =
+  "0x05cd5be10000000000000000000000000000000001a2d166a7127a3c9bcdbd8cf1b028b90000000000000000000000000000000000000000000000000000000000000001000000000000000000000000e8e13a3fdddd6ccc1f49ada6d6c122060b4593a0000000000000000000000000e8e13a3fdddd6ccc1f49ada6d6c122060b4593a0000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000002245cdc0";
+const LZ_ID = "0x" + "00".repeat(16) + "01a2d166a7127a3c9bcdbd8cf1b028b9";
+const pad = (a: string) => ethers.zeroPadValue(a, 32);
+
+function layerzero() {
+  console.log("\nWhat a LayerZero answer may make a wallet do");
+  const stranger = "0x" + "11".repeat(20);
+  const inn: FundingRequest = { direction: "in", user: ME, asset: USDC, usdt: "50.00" };
+  const quote = (o: Any = {}) => ({ id: LZ_ID, srcAmount: "50130000", dstAmount: "5002000000", dstAmountMin: "5000000000", ...o });
+  const t = lzTopUp(inn, lzQuotes({ quotes: [quote()] }));
+  check("a top-up is priced", t.payText === "50.13" && t.to === LZ_SOLVER && t.via === "layerzero");
+  throws("less arriving than asked", () => lzTopUp(inn, lzQuotes({ quotes: [quote({ dstAmountMin: "4999999999" })] })));
+  throws("a price 10% too high", () => lzTopUp(inn, lzQuotes({ quotes: [quote({ srcAmount: "55000000" })] })));
+  throws("no routes", () => lzTopUp(inn, lzQuotes({ error: null, quotes: [] })));
+  eq("broken routes are skipped", lzQuotes({ quotes: [{ id: "abc" }, quote({ dstAmount: "-1" }), null] }).length, 0);
+  const more = "0x" + "22".repeat(32);
+  eq("the best route comes first", lzTopUp(inn, lzQuotes({ quotes: [quote(), quote({ id: more, dstAmountMin: "5001000000" })] })).routes!.join(), [more, LZ_ID].join());
+
+  const real = LZ_DEPOSIT.decodeFunctionData("deposit", REAL_DEPOSIT);
+  const them = "0xe8e13a3fdddd6ccc1f49ada6d6c122060b4593a0";
+  eq("the payment is read the way the chain has it", [real[0][0], String(real[0][1]), real[0][2], real[0][3].toLowerCase(), String(real[2])].join(), [LZ_ID, "1", pad(them), them, "575000000"].join());
+
+  const call = (o: Any = {}) =>
+    LZ_DEPOSIT.encodeFunctionData("deposit", [[o.id ?? LZ_ID, o.chain ?? 33003, o.recipient ?? pad(ME), o.depositor ?? ME], o.token ?? USDC.address, o.amount ?? "50130000"]);
+  const approve = (spender: string) => new ethers.Interface(["function approve(address,uint256)"]).encodeFunctionData("approve", [spender, "50130000"]);
+  const step = (to: string, data: string, o: Any = {}) => ({
+    type: "TRANSACTION", chainType: "EVM", chainKey: "base", signerAddress: ME, transaction: { encoded: { chainId: 8453, to, data, from: ME, ...o } },
+  });
+  const ok = () => ({ userSteps: [step(USDC.address, approve(LZ_SOLVER)), step(LZ_SOLVER, call())] as Any[] });
+  check("a matching payment passes", lzDeposit(inn, t, LZ_ID, ok()).data === call());
+  check("also when nothing needs approving", lzDeposit(inn, t, LZ_ID, { userSteps: [ok().userSteps[1]] }).data === call());
+  const bad = (name: string, ...userSteps: Any[]) => throws(name, () => lzDeposit(inn, t, LZ_ID, { userSteps }));
+  const pays = (name: string, o: Any) => bad(name, step(LZ_SOLVER, call(o)));
+  pays("another recipient", { recipient: pad(stranger) });
+  pays("refunds to someone else", { depositor: stranger });
+  pays("another destination", { chain: 1 });
+  pays("another token", { token: stranger });
+  pays("a larger amount", { amount: "99000000" });
+  pays("another transfer's id", { id: more });
+  bad("Relay's contract", step(RELAY_DEPOSITORY, call()));
+  bad("approving Relay", step(USDC.address, approve(RELAY_DEPOSITORY)), step(LZ_SOLVER, call()));
+  bad("native money attached", step(LZ_SOLVER, call(), { value: "1" }));
+  bad("another chain", step(LZ_SOLVER, call(), { chainId: 1 }));
+  bad("bytes added at the end", step(LZ_SOLVER, call() + "00".repeat(32)));
+  bad("a call we don't know", step(LZ_SOLVER, "0xa9059cbb"));
+  bad("a signature instead of a payment", { type: "SIGNATURE", signerAddress: ME });
+  bad("nothing at all");
+
+  const out: FundingRequest = { ...inn, direction: "out", usdt: "10" };
+  const w = lzWithdrawal(out, lzQuotes({ quotes: [{ id: LZ_ID, srcAmount: "1000000000", dstAmount: "9960000", dstAmountMin: "9950000" }] }));
+  check("a withdrawal is priced", w.receiveText === "9.96" && w.leastText === "9.95");
+  const memo = "0x01a2d166a7127a3c9bcdbd8cf1b028b9" + "00000000000000000000000000002105" + pad(ME).slice(2);
+  const at = { signingChainId: 5042, nowSeconds: 1_800_000_000 };
+  const theirs = (o: Any = {}) => {
+    const u = buildTransaction({
+      atlasChainId: ATLAS_MAINNET.chainId, domainChainId: o.domain ?? 5042, signer: o.signer ?? ME, nonce: { value: 7, expiresAt: o.expires ?? 1_800_000_600 },
+      command: transfer({ account: ME, toAccount: o.to ?? LZ_ATLAS_ACCOUNT, asset: o.asset ?? 1, amount: o.amount ?? "10", memo: o.memo ?? memo }),
+    });
+    const message = JSON.parse(JSON.stringify(u.typed.value, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
+    return { userSteps: [{ type: "SIGNATURE", signerAddress: ME, signature: { type: "EIP712", typedData: { domain: { ...u.typed.domain, chainId: Number(u.typed.domain.chainId) }, types: { EIP712Domain: [], ...u.typed.types }, primaryType: "AtlasTransaction", message } } }] as Any[] };
+  };
+  const signs = lzTransferOut(out, LZ_ID, theirs(), at);
+  check("a matching transfer out passes", signs.nonce === BigInt(7) && signs.unsigned.typed.value.transaction !== undefined);
+  const badOut = (name: string, o: Any) => throws(name, () => lzTransferOut(out, LZ_ID, theirs(o), at));
+  badOut("sent to another ATLAS account", { to: stranger });
+  badOut("sent to Relay's ATLAS account", { to: RELAY_ATLAS_ACCOUNT });
+  badOut("a larger withdrawal", { amount: "11" });
+  badOut("another coin out", { asset: 0 });
+  badOut("paid out to a stranger", { memo: memo.slice(0, 66) + pad(stranger).slice(2) });
+  badOut("paid out on another chain", { memo: memo.replace("2105", "0001") });
+  badOut("a signature good for a month", { expires: 1_802_600_000 });
+  badOut("another network's signature", { domain: 1 });
+  badOut("another signer", { signer: stranger });
+  const two = theirs();
+  two.userSteps.push(two.userSteps[0]);
+  throws("two signatures", () => lzTransferOut(out, LZ_ID, two, at));
+  const sly = theirs();
+  sly.userSteps[0].signature.typedData.types.Transfer.push({ type: "address", name: "extra" });
+  sly.userSteps[0].signature.typedData.message.transaction.command.extra = stranger;
+  throws("a field we don't know", () => lzTransferOut(out, LZ_ID, sly, at));
+
+  const body = lzQuoteBody(out, BigInt("1000000000"), 5042);
+  check("the request names the same wallet twice", body.srcWalletAddress === ME && body.dstWalletAddress === ME && body.dstChainKey === "base" && body.options.signatureChainId === 5042);
+  eq("the second price covers what was missing", String(payFor(BigInt("5000000000"), BigInt("50000000"), BigInt("4990000000"), 6)), "50120000");
+  throws("nothing arriving", () => payFor(BigInt(1), BigInt(1), BigInt(0), 6));
+  check("a refund is not a success", lzStatus({ status: "SUCCEEDED", executionHistory: [{ event: "REFUNDED" }] }).state === "failed");
+  check("only known words end a transfer", lzStatus({ status: "SUCCEEDED" }).state === "done" && lzStatus({ status: "UNKNOWN" }).state === "moving" && !lzStatus({}).seen);
+
+  console.log("\nWhich service moves the money");
+  const keep = { k: process.env.LAYERZERO_API_KEY, l: process.env.ATLAS_LAYERZERO, r: process.env.ATLAS_RELAY };
+  const set = (k: string, l: string, r: string) => Object.assign(process.env, { LAYERZERO_API_KEY: k, ATLAS_LAYERZERO: l, ATLAS_RELAY: r });
+  set("", "", "");
+  check("nobody, by default", fundingRoute(ME) === null && FUNDING_PAUSED.length > 0);
+  set("", "all", "");
+  check("LayerZero needs its key", fundingRoute(ME) === null);
+  set("key", "", "");
+  check("the key alone turns nothing on", fundingRoute(ME) === null);
+  set("key", `${stranger}, ${ME}`, "");
+  check("listed wallets can try it first", fundingRoute(ME) === "layerzero" && fundingRoute("0x" + "33".repeat(20)) === null);
+  set("key", "all", "1");
+  check("then everyone", fundingRoute("0x" + "33".repeat(20)) === "layerzero");
+  set("", "", "1");
+  check("Relay only when switched on", fundingRoute(ME) === "relay");
+  for (const [n, v] of Object.entries({ LAYERZERO_API_KEY: keep.k, ATLAS_LAYERZERO: keep.l, ATLAS_RELAY: keep.r })) v === undefined ? delete process.env[n] : (process.env[n] = v);
+}
+
 async function signing() {
   console.log("\nSigning through the app's wallet library");
   const command = cancelAllOrders({ account: ME, clientOrderId: "0x" + "00".repeat(16), market: { kind: "perp", id: 1 } });
@@ -440,6 +562,7 @@ async function main() {
   limits();
   accounts();
   money();
+  layerzero();
   holdings();
   await signing();
   await sending();

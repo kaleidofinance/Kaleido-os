@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
+import { BLOCKED_BRIDGES } from "@/lib/bridge/lifiServer";
 import { ZERO_SOURCE_BY_ID, ZRO_OFT_ADDRESS } from "@/lib/bridge/zero";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       fromAddress: body.fromAddress,
       slippage: String(body.slippage ?? 0.005),
       integrator: "kaleido",
+      denyBridges: BLOCKED_BRIDGES,
     });
 
     const headers: Record<string, string> = { Accept: "application/json" };

@@ -323,7 +323,7 @@ export function getCapabilitySnapshot(args: {
         read: "available",
         quote: "available",
       }),
-      source: "Relay and LI.FI runtime providers",
+      source: "LI.FI runtime provider",
       reason:
         "A provider quote is required for corridor, fee, timing and execution availability; no route is assumed from chain registration alone.",
     }),
