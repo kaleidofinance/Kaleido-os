@@ -10,6 +10,7 @@ import NetworkBaseSepolia from "@web3icons/react/icons/networks/NetworkBaseSepol
 import NetworkBinanceSmartChain from "@web3icons/react/icons/networks/NetworkBinanceSmartChain";
 import NetworkBinanceSmartChainTestnet from "@web3icons/react/icons/networks/NetworkBinanceSmartChainTestnet";
 import NetworkEthereum from "@web3icons/react/icons/networks/NetworkEthereum";
+import NetworkInk from "@web3icons/react/icons/networks/NetworkInk";
 import NetworkPolygon from "@web3icons/react/icons/networks/NetworkPolygon";
 import NetworkRobinhood from "@web3icons/react/icons/networks/NetworkRobinhood";
 import NetworkSepolia from "@web3icons/react/icons/networks/NetworkSepolia";
@@ -123,6 +124,7 @@ const ICONS: Record<string, IconComponent> = {
   "binance-smart-chain-testnet": NetworkBinanceSmartChainTestnet,
   elysium: NetworkElysium as unknown as IconComponent,
   ethereum: NetworkEthereum,
+  ink: NetworkInk,
   optimism: NetworkOptimism as unknown as IconComponent,
   polygon: NetworkPolygon,
   robinhood: NetworkRobinhood,

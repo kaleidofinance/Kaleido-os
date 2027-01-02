@@ -54,6 +54,7 @@ const QUOTE_USDC: Record<number, { address: string; decimals: number }> = {
      routes). Keeping this chain-specific prevents KNTQ and other Elysium
      assets from being silently returned as unpriced. */
   99901: { address: "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65", decimals: 6 },
+  57073: { address: "0x2D270e6886d130D724215A266106e6832161EAEd", decimals: 6 },
 };
 
 export interface DexPriceToken {

@@ -71,6 +71,7 @@ export const CCTP_DOMAINS: Record<number, number> = {
   1: 0, // Ethereum
   8453: 6, // Base
   5042: 26, // Arc
+  57073: 21, // Ink, read from localDomain() on chain
 };
 
 /**
@@ -83,6 +84,8 @@ export const CCTP_DOMAINS: Record<number, number> = {
  *            decimals 6, and TokenMinter.burnLimitsPerMessage = 10,000,000 (a
  *            nonzero limit is Circle's "this token is supported" signal).
  *   Base     0x8335…2913 — verified symbol "USDC", decimals 6, burn limit 10M.
+ *   Ink      0x2D27…EAEd — verified symbol "USDC", decimals 6, burn limit 10M,
+ *            and linked to Arc's USDC in both chains' TokenMinters.
  *   Ethereum 0xA0b8…eB48 — Circle's canonical USDC, 6 decimals; TokenMessengerV2
  *            present on mainnet (the USDC read rate-limited on the public RPC, so
  *            this one address is the well-known constant rather than locally
@@ -92,6 +95,7 @@ export const CCTP_USDC: Record<number, string> = {
   1: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
   8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   5042: "0x3600000000000000000000000000000000000000",
+  57073: "0x2D270e6886d130D724215A266106e6832161EAEd",
 };
 
 /**

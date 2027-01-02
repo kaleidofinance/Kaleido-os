@@ -46,6 +46,7 @@ const isErr = (r) => typeof r === "object" && r !== null && "error" in r;
 console.log("\n— verified constants —");
 check("Arc domain is 26", CCTP_DOMAINS[ARC] === 26);
 check("Base domain is 6", CCTP_DOMAINS[BASE] === 6);
+check("Ink domain is 21", CCTP_DOMAINS[57073] === 21);
 check("Ethereum domain is 0", CCTP_DOMAINS[ETH] === 0);
 check(
   "TokenMessengerV2 is the deterministic V2 address",

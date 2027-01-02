@@ -106,6 +106,7 @@ export default function AnalyticsPage() {
               ["99901", "Elysium"],
               ["4663", "Robinhood"],
               ["56", "BNB Smart Chain"],
+              ["57073", "Ink"],
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -160,7 +161,9 @@ export default function AnalyticsPage() {
               ? "Arc"
               : chainId === 56
                 ? "BNB Smart Chain"
-                : "Robinhood";
+                : chainId === 57073
+                  ? "Ink"
+                  : "Robinhood";
           return (
             <section className={s.section} key={chainId}>
               <h2 className={s.h2}>{chainName} external markets</h2>

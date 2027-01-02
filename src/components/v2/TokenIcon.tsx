@@ -97,6 +97,8 @@ const ALIASES: Record<string, string> = {
   WPOL: "POL",
   CBBTC: "BTC",
   BTCB: "BTC",
+  KBTC: "BTC",
+  "USD₮0": "USDT",
   STKLD: "KLD",
 };
 

@@ -1910,6 +1910,7 @@ const INDEXED_CHAINS = [
   4663,
   46630, // Robinhood Chain / Testnet
   5042002, // Arc Testnet
+  57073, // Ink
   137,
   42161,
   999, // Polygon, Arbitrum, Hyperliquid

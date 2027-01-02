@@ -28,6 +28,7 @@ const KYBERSWAP_CHAIN_SLUG: Record<number, string> = {
   5042: "arc",
   4663: "robinhood",
   99901: "elysium",
+  57073: "ink",
 };
 
 /**
@@ -45,6 +46,8 @@ const KYBERSWAP_ROUTERS: Record<number, string> = {
   4663: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
   // Official Elysium V2 deployment; live code and quote target checked 2026-11-09.
   99901: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+  // Ink: live code, and a built ETH to USDC swap simulated against it 2027-01-02.
+  57073: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
 };
 
 export function kyberSwapChainSlug(chainId: number): string | undefined {

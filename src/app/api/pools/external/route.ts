@@ -13,6 +13,7 @@ export async function GET() {
       readExternalPools(56),
       readExternalPools(8453),
       readExternalPools(99901),
+      readExternalPools(57073),
       readSynthraPools(4663),
       readSynthraPools(5042),
       readSynthraPools(99901),

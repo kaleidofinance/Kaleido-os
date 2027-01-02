@@ -264,6 +264,9 @@ const ELYSIUM_MAINNET_CONTRACTS: ChainContracts = {
 export const DEPLOYMENTS: Record<number, ChainContracts> = {
   ...GENERATED_DEPLOYMENTS,
   99901: ELYSIUM_MAINNET_CONTRACTS,
+  /* Ink runs on external routes only: no Kaleido contract is deployed there. The
+     canonical OP Stack WETH is recorded so wrapping and unwrapping work. */
+  57073: { wrappedNative: "0x4200000000000000000000000000000000000006" },
 };
 
 export function getContracts(chainId: number | undefined): ChainContracts {
@@ -1255,6 +1258,51 @@ export const TOKENS: Record<number, TokenEntry[]> = {
       tags: ["stablecoin", "bridged"],
     },
     ...ROBINHOOD_STOCK_TOKENS,
+  ],
+  /* -- Ink MAINNET (57073) ------------------------------------------------ */
+  /* symbol() and decimals() read on chain 2027-01-02. USDC is Circle's native
+     issue (the token CCTP mints there), not the bridged USDC.e. */
+  [57073]: [
+    {
+      chainId: 57073,
+      address: "0x4200000000000000000000000000000000000006",
+      symbol: "WETH",
+      name: "Wrapped Ether",
+      decimals: 18,
+      tags: ["wrapped-native"],
+    },
+    {
+      chainId: 57073,
+      address: "0x2D270e6886d130D724215A266106e6832161EAEd",
+      symbol: "USDC",
+      name: "USD Coin",
+      decimals: 6,
+      tags: ["stablecoin"],
+    },
+    {
+      chainId: 57073,
+      address: "0x0200C29006150606B650577BBE7B6248F58470c1",
+      symbol: "USD\u20ae0",
+      name: "USD\u20ae0",
+      decimals: 6,
+      tags: ["stablecoin"],
+    },
+    {
+      chainId: 57073,
+      address: "0xe343167631d89B6Ffc58B88d6b7fB0228795491D",
+      symbol: "USDG",
+      name: "Global Dollar",
+      decimals: 6,
+      tags: ["stablecoin"],
+    },
+    {
+      chainId: 57073,
+      address: "0x73E0C0d45E048D25Fc26Fa3159b0aA04BfA4Db98",
+      symbol: "kBTC",
+      name: "Kraken Wrapped Bitcoin",
+      decimals: 8,
+      tags: ["wrapped-btc"],
+    },
   ],
 };
 

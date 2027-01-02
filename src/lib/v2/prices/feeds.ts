@@ -90,6 +90,7 @@ const FEEDS: Record<string, string> = {
   WBTC: "bitcoin",
   CBBTC: "bitcoin",
   BTCB: "bitcoin",
+  KBTC: "bitcoin",
   BNB: "binancecoin",
   WBNB: "binancecoin",
   POL: "polygon-ecosystem-token",
@@ -97,6 +98,7 @@ const FEEDS: Record<string, string> = {
   HYPE: "hyperliquid",
   USDC: "usd-coin",
   USDT: "tether",
+  USDG: "global-dollar",
   DAI: "dai",
 };
 

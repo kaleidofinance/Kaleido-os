@@ -24,6 +24,7 @@ const networks = [
   { id: "robinhood", name: "Robinhood Chain" },
   { id: "base", name: "Base" },
   { id: "binance-smart-chain", name: "BNB Chain" },
+  { id: "ink", name: "Ink" },
 ];
 
 const coreModules = [

@@ -40,6 +40,7 @@ export function launchpadAnswer(
   const asksElysium = /\belysium\b/i.test(text);
   const asksBsc = /\b(?:bnb|bsc|binance)\b/i.test(text);
   const asksRobinhood = /\brobinhood\b/i.test(text);
+  const asksInk = /\bink(?:chain)?\b/i.test(text);
   const asksBase = /\bbase\b/i.test(text);
   const asksSepolia = /\bsepolia\b/i.test(text);
   const explicitChainId = asksArc
@@ -50,7 +51,9 @@ export function launchpadAnswer(
         ? 56
         : asksRobinhood
           ? 4663
-          : undefined;
+          : asksInk
+            ? 57073
+            : undefined;
   const explicitlyUnsupported = asksBase || asksSepolia;
   const chainId = explicitChainId ?? opts.chainId;
   const meta = getChainMeta(chainId);

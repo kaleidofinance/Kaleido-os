@@ -8,7 +8,7 @@ import {
   type IntegrationReadiness,
 } from "./integrationReadiness";
 
-export const PROBED_CHAIN_IDS = [5042, 56, 4663, 99901] as const;
+export const PROBED_CHAIN_IDS = [5042, 56, 4663, 99901, 57073] as const;
 
 export interface ChainProbeResult {
   chainId: number;
