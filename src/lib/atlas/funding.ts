@@ -76,17 +76,23 @@ export function quoteBody(r: FundingRequest) {
 }
 
 export interface TopUp {
+  via: "layerzero" | "relay";
   requestId: string;
+  /** LayerZero only: routes that would do, best first. One is built once the user goes ahead. */
+  routes?: string[];
   asset: FundingAsset;
   /** Token base units the wallet pays. */
   pay: bigint;
   payText: string;
   usdt: string;
+  /** The contract that is approved and paid. */
   to: string;
   data: string;
 }
 export interface Withdrawal {
+  via: "layerzero" | "relay";
   requestId: string;
+  routes?: string[];
   asset: FundingAsset;
   usdt: string;
   toAccount: string;
@@ -111,7 +117,7 @@ const units = (v: unknown, what: string): bigint => {
   must(typeof v === "string" && /^\d+$/.test(v), what);
   return BigInt(v as string);
 };
-const shown = (v: bigint, decimals: number) =>
+export const shown = (v: bigint, decimals: number) =>
   Number(ethers.formatUnits(v, decimals)).toFixed(2);
 
 function checkParties(r: FundingRequest, d: Json) {
@@ -139,7 +145,7 @@ function requestIdOf(q: Json): string {
   return id;
 }
 
-function costCheck(paid: number, got: number) {
+export function costCheck(paid: number, got: number) {
   if (paid - got > paid * MAX_COST.share + MAX_COST.flat)
     throw new Error("Moving this amount costs too much right now. Try again later or from another chain.");
 }
@@ -170,6 +176,7 @@ export function checkTopUp(r: FundingRequest, quote: unknown): TopUp {
   must(same(call.token, r.asset.address), "token");
   must(call.amount === pay, "amount to pay");
   return {
+    via: "relay",
     requestId: requestIdOf(q),
     asset: r.asset,
     pay,
@@ -196,6 +203,7 @@ export function checkWithdrawal(r: FundingRequest, quote: unknown): Withdrawal {
   const least = units(q.details.currencyOut.minimumAmount ?? q.details.currencyOut.amount, "least amount");
   costCheck(Number(r.usdt), Number(ethers.formatUnits(receive, r.asset.decimals)));
   return {
+    via: "relay",
     requestId: requestIdOf(q),
     asset: r.asset,
     usdt: r.usdt,

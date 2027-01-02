@@ -7,8 +7,8 @@ import {
   useAtlasTerms,
   useWalletFunds,
 } from "@/hooks/atlas/useAtlasAccount";
-import { fetchFunding, useAtlasTrading, type Outcome } from "@/hooks/atlas/useAtlasTrading";
-import { MIN_MOVE, checkTopUp, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
+import { priceTopUp, useAtlasTrading, useFundingNotice, type Outcome } from "@/hooks/atlas/useAtlasTrading";
+import { MIN_MOVE, type FundingRequest, type TopUp } from "@/lib/atlas/funding";
 import type { PerpProposal } from "@/lib/atlas/luca";
 import { marketNote, price, type PerpMarket } from "@/lib/atlas/marketData";
 import {
@@ -143,7 +143,8 @@ export default function TradeTicket({
   const most = Math.max(0, ...funds.map((f) => f.amount));
   const enough = !!fund && fund.amount >= adding;
 
-  const topUp = useTopUp(address, fund?.asset ?? null, adding && enough && !step && !move ? adding.toFixed(2) : null);
+  const paused = useFundingNotice(address);
+  const topUp = useTopUp(address, fund?.asset ?? null, !paused && adding && enough && !step && !move ? adding.toFixed(2) : null);
 
   useEffect(() => setNote(null), [market.id, view]);
   const shownMarket = useRef(market.id);
@@ -177,6 +178,8 @@ export default function TradeTicket({
       ? "ATLAS has limited this wallet to closing positions and withdrawing."
       : adding && move
         ? "Money is still moving. Wait for it to land first."
+        : adding && paused
+          ? paused
         : adding && wallet && !enough
           ? `You need ${usd(adding)} more USDT. ${
               wallet.unread.length
@@ -203,7 +206,7 @@ export default function TradeTicket({
     !account ||
     account.state === "exit_only" ||
     !!exitProblem ||
-    (adding > 0 && (!enough || !!move || !topUp.quoted)) ||
+    (adding > 0 && (!enough || !!paused || !!move || !topUp.quoted)) ||
     (enabling && !terms.data);
 
   if (view === "withdraw")
@@ -615,8 +618,8 @@ export default function TradeTicket({
 }
 
 /**
- * The price of a top-up, asked once the amount settles. Relay limits how often it
- * can be asked, so a figure that only drifts by cents keeps the answer it has;
+ * The price of a top-up, asked once the amount settles. How often it can be
+ * asked is limited, so a figure that only drifts by cents keeps the answer it has;
  * `open` asks again if the amount or the answer has gone stale by then.
  */
 function useTopUp(user: string | undefined, asset: FundingRequest["asset"] | null, usdt: string | null) {
@@ -636,7 +639,7 @@ function useTopUp(user: string | undefined, asset: FundingRequest["asset"] | nul
     const timer = setTimeout(async () => {
       const ask: FundingRequest = { direction: "in", user, asset, usdt };
       try {
-        const topUp = checkTopUp(ask, await fetchFunding(ask));
+        const topUp = await priceTopUp(ask);
         if (!stop) setState({ key, quoted: { topUp, at: Date.now() }, error: null });
       } catch (e) {
         if (!stop) setState({ key, quoted: null, error: (e as Error).message });

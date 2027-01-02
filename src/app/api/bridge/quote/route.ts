@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  BLOCKED_BRIDGES,
   lifiMonetizationParams,
   lifiAuthHeaders,
 } from "@/lib/bridge/lifiServer";
@@ -56,6 +57,9 @@ export async function GET(req: NextRequest) {
   for (const [key, value] of Object.entries(lifiMonetizationParams())) {
     qs.set(key, value);
   }
+
+  // Blocked here too, so a page loaded before the block can't get round it.
+  qs.set("denyBridges", [...new Set([...(qs.get("denyBridges") ?? "").split(","), BLOCKED_BRIDGES])].filter(Boolean).join(","));
 
   try {
     const res = await fetch(`${LIFI_QUOTE}?${qs.toString()}`, {
